@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legends of the Hunt</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="cv" class="hidden"></canvas>
+
+<!-- ===================== TITLE ===================== -->
+<section id="s-title" class="screen show">
+  <div class="bgimg kb" style="background-image:url(assets/ui/title.jpg)"></div>
+  <div class="t-shade"></div>
+  <div class="title-wrap">
+    <div class="t-over">A bestiary of things that should not exist</div>
+    <h1><span class="l1">Legends</span><span class="l2">of the</span><span class="l3">Hunt</span></h1>
+    <div class="t-rule"></div>
+    <div class="t-btns">
+      <button class="btn gold big" id="b-continue">Continue Expedition</button>
+      <button class="btn big" id="b-new">New Expedition</button>
+      <button class="btn big" id="b-how">How to Play</button>
+    </div>
+    <label class="judge"><input type="checkbox" id="judge"><span></span>Judge's Pass — every hunting ground, weapon and relic unlocked for a quick tour</label>
+  </div>
+  <div class="t-foot">87 creatures &nbsp;·&nbsp; 9 hunting grounds &nbsp;·&nbsp; 9 one-of-a-kind legends &nbsp;·&nbsp; sound on &nbsp;·&nbsp; press F for full screen</div>
+</section>
+
+<!-- ===================== WORLD MAP ===================== -->
+<section id="s-map" class="screen">
+  <div class="bgimg dim" style="background-image:url(assets/ui/armory.jpg)"></div>
+  <header class="topbar" id="topbar-map"></header>
+  <div class="map-stage"><div class="map-inner" id="map-inner"></div></div>
+  <aside id="zone-panel"></aside>
+</section>
+
+<!-- ===================== TROPHY LODGE ===================== -->
+<section id="s-lodge" class="screen">
+  <div class="bgimg" style="background-image:url(assets/ui/lodge.jpg)"></div>
+  <div class="lodge-shade"></div>
+  <header class="topbar" id="topbar-lodge"></header>
+  <div class="lodge-body">
+    <div class="lodge-stats" id="lodge-stats"></div>
+    <nav class="tabs" id="lodge-tabs"></nav>
+    <div class="lodge-grid" id="lodge-grid"></div>
+  </div>
+</section>
+
+<!-- ===================== ARMORY ===================== -->
+<section id="s-armory" class="screen">
+  <div class="bgimg" style="background-image:url(assets/ui/armory.jpg)"></div>
+  <div class="lodge-shade"></div>
+  <header class="topbar" id="topbar-armory"></header>
+  <div class="arm-body">
+    <div class="arm-weapons" id="arm-weapons"></div>
+    <div class="arm-side">
+      <h3>Field Gear</h3><div class="gear-grid" id="arm-gear"></div>
+      <h3>Relics <small>— found in the field, never sold</small></h3><div class="gear-grid" id="arm-relics"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== HUNT HUD ===================== -->
+<div id="hud" class="hidden">
+  <div class="hud-tl"><div id="h-zone"></div><div class="timebar"><i id="h-time"></i></div><div id="h-clock">2:00</div></div>
+  <div class="hud-tr"><div class="bagrow"><span class="coin"></span><b id="h-gold">0</b><span class="star"></span><b id="h-ren">0</b></div><div id="h-feed"></div></div>
+  <div class="hud-bl"><img id="h-wimg" alt=""><div><div id="h-wname"></div><div id="h-ammo"></div></div></div>
+  <div class="hud-br" id="h-keys"></div>
+  <div id="h-banner"></div>
+  <div id="h-tip"></div>
+  <div id="h-tag"></div>
+  <div id="h-breath"><i></i></div>
+  <div id="h-pause" class="hidden"><div class="panel">
+    <h2>Paused</h2><p>Leaving early keeps everything you have bagged so far.</p>
+    <button class="btn gold" id="b-resume">Resume Hunt</button>
+    <button class="btn" id="b-leave">Return to Camp</button>
+  </div></div>
+</div>
+
+<div id="modal" class="hidden"><div class="modal-box" id="modal-box"></div></div>
+<div id="toast"></div>
+<button id="mute" title="Sound on/off">♪</button>
+<div id="fade"></div>
+
+<script src="js/sprites.js"></script>
+<script src="js/sfxdata.js"></script>
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/hunt.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

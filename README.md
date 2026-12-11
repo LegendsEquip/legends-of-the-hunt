@@ -1,0 +1,28 @@
+# Legends of the Hunt
+
+A browser hunting game where the quarry is the stuff of legend: Bigfoot, the Jackalope, unicorns, centaurs, Medusa, the Loch Ness Monster and dozens more.
+
+**Play it:** https://legendsequip.github.io/legends-of-the-hunt/
+
+- 87 creatures across 9 hunting grounds on a world map
+- 6 weapons, field gear, and 9 hidden relics that unlock tougher quarry
+- A Trophy Lodge that mounts every species you bring home
+- 9 one-of-a-kind legends, each of which can be taken only once
+- Common game pays gold but does not count toward your Mythic Renown
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Look / pan | Mouse (push to the screen edges) or A / D |
+| Scope | Right-click or Space; mouse wheel zooms |
+| Steady aim | Hold Shift |
+| Fire | Left-click |
+| Reload / swap weapon | R / 1–6 |
+| Full screen | F |
+
+Turn on **Judge's Pass** on the title screen to tour everything unlocked.
+
+## Running locally
+
+No build step. Open `index.html` in Chrome or Edge, or serve the folder with any static web server.
