@@ -37,6 +37,39 @@
     return (mask(id)[i >> 3] >> (7 - (i & 7))) & 1;
   }
 
+  /* ------------------------------------------------------------ walk-cycle sheets */
+  const AN = id => (window.ANIM && window.ANIM[id]) || null;
+  const amasks = {};
+  function amaskAt(id, f, u, v) {
+    const a = window.ANIM[id], x = Math.floor(u * a.mw), y = Math.floor(v * a.mh);
+    if (x < 0 || y < 0 || x >= a.mw || y >= a.mh) return false;
+    const key = id + ':' + f; let m = amasks[key];
+    if (!m) { const bin = atob(a.m[f]); m = amasks[key] = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) m[i] = bin.charCodeAt(i); }
+    const i = y * a.mw + x;
+    return (m[i >> 3] >> (7 - (i & 7))) & 1;
+  }
+  function frameOf(c) {                 // which cell of the sheet is showing
+    const a = c.an; if (!a) return 0;
+    if (c.still) return a.stand;
+    if (a.pp) { const m = 2 * (a.n - 1), i = Math.floor(c.ph * m) % m; return i < a.n ? i : m - i; }
+    return Math.floor(c.ph * a.n) % a.n;
+  }
+  function advance(c, dt, rate) {
+    const a = c.an; if (!a) return;
+    if (!c.still) { c.ph += dt * rate / a.dur; c.ph -= Math.floor(c.ph); }
+    c.fi = frameOf(c);
+  }
+  const HOP = { rabbit: 1, snowhare: 1, jackalope: 1, wolpertinger: 1 };
+  function natSpeed(c, g) {             // ground covered per second when the cycle plays at its own pace
+    let stride;
+    if (HOP[c.id]) stride = g.w * 1.2;
+    else if (g.w > g.h * 1.15) stride = g.w * 0.6;
+    else if (g.w < g.h * 0.85) stride = g.h * 0.75;
+    else stride = (g.w * 0.6 + g.h * 0.75) / 2;
+    return stride / c.an.dur;
+  }
+  const HAZE = { embers: '#5a463c', rain: '#cdd5da', snow: '#ffffff', dust: '#d9b48c', swamp: '#9fb08a', spray: '#e6edf2' };
+
   /* ------------------------------------------------------------ setup */
   function resize() {
     if (!cv) return;
@@ -65,13 +98,14 @@
 
   Hunt.preload = function (zid) {
     const z = D.ZONES.find(q => q.id === zid);
-    const all = [img('assets/bg/' + zid + '.jpg')].concat(z.list.map(c => img('assets/c/' + c.id + '.webp')));
+    const all = [img('assets/bg/' + zid + '.jpg')].concat(z.list.map(c => img('assets/c/' + c.id + '.webp')))
+      .concat(z.list.filter(c => AN(c.id)).map(c => img('assets/a/' + c.id + '.webp')));
     return new Promise(res => {
       let left = all.length, done = false;
       const fin = () => { if (!done) { done = true; res(); } };
       const one = () => { if (--left <= 0) fin(); };
       all.forEach(i => { if (i.complete) one(); else { i.addEventListener('load', one, { once: true }); i.addEventListener('error', one, { once: true }); } });
-      setTimeout(fin, 6000);
+      setTimeout(fin, 12000);
     });
   };
 
@@ -88,7 +122,7 @@
       kickX: 0, kickY: 0, shake: 0, safeT: 0, zf: 0.85, flashT: 0, hurtT: 0, slow: 0, light: 0,
       mx: W / 2, my: Hh / 2, sx: W / 2, sy: Hh / 2, spawnT: 0.2, callCd: 0, tips: {}, tipT: 0,
       over: false, paused: false, uniqueT: -1, uniqueSeen: false, glintT: -1, glint: null, relicFound: null,
-      optic: Game.has('g_optic'), maxC: 5 + (Game.has('g_boots') ? 2 : 0), banners: [], bannerT: 0, tagId: null, started: false
+      kc: null, optic: Game.has('g_optic'), maxC: 5 + (Game.has('g_boots') ? 2 : 0), banners: [], bannerT: 0, tagId: null, started: false
     };
     resize();
     camX = maxCamX / 2;
@@ -219,9 +253,11 @@
     if (!def) return null; o = o || {};
     const gauss = (Math.random() + Math.random() + Math.random()) / 3;
     const c = { def, id: def.id, hp: def.hp, t: rnd(0, 10), state: 'walk', flash: 0, alpha: 1, age: 0, idleT: 0, rot: 0,
-      sizeF: 0.86 + gauss * 0.34, pace: rnd(0.85, 1.15), react: 0, life: 9999, grow: 1, rise: 1 };
+      sizeF: 0.86 + gauss * 0.34, pace: rnd(0.85, 1.15), react: 0, life: 9999, grow: 1, rise: 1,
+      an: AN(def.id), ph: Math.random(), fi: 0, pf: 0, xf: 0, still: false, settle: 0, sq: 1, lift: 0, drop: 0, vy: 0 };
     c.score = Math.round(55 + gauss * 45 + rnd(-2, 2)); c.score = clamp(c.score, 50, 100);
     const left = Math.random() < 0.5; c.dir = left ? 1 : -1;
+    c.fi = frameOf(c);
     const m = 300;
     c.x = left ? -m : BW + m;
     if (o.inside) c.x = rnd(250, BW - 250);
@@ -231,6 +267,7 @@
     else if (def.mv === 'p') { c.d = rnd(0.35, 0.95); c.x = rnd(300, BW - 300); c.grow = 0.01; c.state = 'grow'; c.life = rnd(20, 28); }
     else c.d = big ? rnd(0.15, 0.75) : rnd(0.04, 1);
     if (def.rar === 'x') { c.life = 48; c.d = def.mv === 'f' ? 0.7 : def.mv === 's' ? 0.5 : 0.55; if (def.mv === 's') c.life = 40; c.sizeF = 1.1; c.score = Math.round(rnd(88, 100)); }
+    c.face = c.dir;
     st.cr.push(c);
     if (def.rar === 'l' && !o.quiet) { Snd.play('alert_rare', { vol: 0.8 }); banner('l', 'Legendary creature nearby', Game.S.best[def.id] ? def.name : 'Something enormous is moving out there…', 3.2); if (def.snd) Snd.play(def.snd, { vol: 0.55, delay: 0.7 }); }
     else if (def.rar === 'r' && def.snd && Math.random() < 0.5) Snd.play(def.snd, { vol: 0.3 });
@@ -245,45 +282,95 @@
     const f = def.sz * c.sizeF * s / Math.max(sp.w, sp.h) * (def.mv === 'p' ? c.grow : 1);
     const w = sp.w * f, h = sp.h * f; let top, bob = 0;
     const moving = c.state !== 'idle' && c.state !== 'dying';
-    if (def.mv === 'f') { bob = Math.sin(c.t * 2.2) * 14 * s; top = baseY - h / 2 + bob; }
+    if (def.mv === 'f') { bob = c.state === 'dying' ? 0 : Math.sin(c.t * (c.an ? 1.3 : 1.7)) * (c.an ? 8 : 16) * s; top = baseY - h / 2 + bob; }
     else if (def.mv === 'h') { bob = Math.sin(c.t * 2.6) * 10 * s; top = baseY - h * 1.22 + bob; }
     else if (def.mv === 's') { bob = Math.sin(c.t * 1.4) * 5 * s; top = baseY - h * c.rise + bob; }
     else if (def.mv === 'p') { top = baseY - h; }
-    else { bob = moving ? -Math.abs(Math.sin(c.t * (4 + def.spd * 0.035))) * h * 0.028 : 0; top = baseY - h + bob; }
+    else { bob = (!c.an && moving) ? -Math.abs(Math.sin(c.t * (c.id === 'dullahan' ? 7 : 2.4))) * h * (c.id === 'dullahan' ? 0.03 : 0.012) : 0; top = baseY - h + bob; }
     return { s, baseY, w, h, left: c.x - w / 2, top };
+  }
+
+  /* where a point of the creature is on screen: which = 1 the kill spot, 0 the head */
+  function spot(c, g, which) {
+    const def = c.def, a = c.an, sp = SPR[c.id]; let u, v, r;
+    const z = which ? (window.MANZ && window.MANZ[def.id]) : null;
+    if (a) {
+      const sv = which && a.vp, p = (sv ? a.vp : a.hp)[c.fi] || a.hp[0];
+      u = (p[0] - a.ax) / a.aw; v = (p[1] - a.ay) / a.ah; r = (sv ? a.vr : a.hr) * (g.w / a.aw);
+    } else {
+      const q = z || def.hd;
+      u = q[0]; v = q[1]; r = q[2] * Math.max(sp.w, sp.h) * (g.w / sp.w);
+    }
+    if (def.mv === 'f') r *= 1.3;
+    r = Math.max(r, 7);
+    return { x: c.dir > 0 ? g.left + (1 - u) * g.w : g.left + u * g.w, y: g.top + v * g.h, r, special: !!z };
   }
 
   function hitTest(c, bx, by) {
     if (c.state === 'dying') return null;
-    const g = geom(c);
+    const g = geom(c), a = c.an;
     if (c.def.mv === 's' && by > g.baseY + 2) return null;
     let u = (bx - g.left) / g.w, v = (by - g.top) / g.h;
-    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
     if (c.dir > 0) u = 1 - u;
     // a little forgiveness for tiny / distant targets
     const pad = g.w < 60 ? 0.05 : 0.012;
-    let hit = maskAt(c.id, u, v);
-    if (!hit) hit = maskAt(c.id, u + pad, v) || maskAt(c.id, u - pad, v) || maskAt(c.id, u, v + pad) || maskAt(c.id, u, v - pad);
-    if (!hit) return null;
-    const sp = SPR[c.id], hd = c.def.hd, dx = (u - hd[0]) * sp.w, dy = (v - hd[1]) * sp.h, r = hd[2] * Math.max(sp.w, sp.h);
-    return { crit: dx * dx + dy * dy < r * r, g };
+    let hit = false;
+    if (a) {
+      const cu = a.ax + u * a.aw, cw = a.ay + v * a.ah, px = pad * a.aw, py = pad * a.ah;
+      if (cu > -0.05 && cu < 1.05 && cw > -0.05 && cw < 1.05)
+        hit = amaskAt(c.id, c.fi, cu, cw) || amaskAt(c.id, c.fi, cu + px, cw) || amaskAt(c.id, c.fi, cu - px, cw) || amaskAt(c.id, c.fi, cu, cw + py) || amaskAt(c.id, c.fi, cu, cw - py);
+    } else if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+      hit = maskAt(c.id, u, v) || maskAt(c.id, u + pad, v) || maskAt(c.id, u - pad, v) || maskAt(c.id, u, v + pad) || maskAt(c.id, u, v - pad);
+    }
+    const vt = spot(c, g, 1), dv = Math.hypot(bx - vt.x, by - vt.y);
+    const vital = dv < vt.r && (hit || dv < vt.r * 0.7);
+    if (!hit && !vital) return null;
+    let crit = false;
+    if (!vital && vt.special) { const hd = spot(c, g, 0); crit = Math.hypot(bx - hd.x, by - hd.y) < hd.r; }
+    return { vital, crit, g };
+  }
+
+  function stepDying(c, dt) {
+    const def = c.def, mv = def.mv, myth = def.rar !== 'g'; c.dieT += dt;
+    const g = geom(c);
+    if (mv === 'f' && !def.spirit) {                     // shot out of the sky
+      c.vy += 1500 * dt; c.yy += c.vy * dt * lerp(0.34, 0.8, c.d); c.x += c.dir * def.spd * 0.45 * dt;
+      const floor = lerp(zone.yFar, zone.yNear, clamp(c.d, 0, 1)) * BH - g.h * 0.2;
+      if (c.yy >= floor) {
+        c.yy = floor;
+        if (!c.landed) { c.landed = 1; puff(c.x, floor + g.h * 0.2, '170,150,120', 9); Snd.play('miss', { vol: 0.35, rate: 0.7 }); st.shake = Math.max(st.shake, def.sz > 330 ? 12 : 4); }
+      } else c.rot += dt * 3.2;
+      c.alpha = clamp((myth ? 2.0 : 2.4) - c.dieT, 0, 1);
+    } else if (mv === 'h' || def.spirit) {
+      c.alpha = clamp(1 - c.dieT / 0.9, 0, 1);
+    } else if (mv === 's') {
+      c.rise -= dt * 0.6; c.alpha = clamp(1.7 - c.dieT * 0.9, 0, 1);
+      if (Math.random() < dt * 6) ripple(c);
+      if (c.rise <= 0.02) c.alpha = 0;
+    } else if (mv === 'p') {
+      c.rot = Math.min(0.55, c.dieT * 1.3); c.sq = Math.max(0.45, 1 - c.dieT * 0.9); c.alpha = clamp(1.9 - c.dieT, 0, 1);
+    } else {
+      const e = Math.min(1, c.dieT / 0.38), q = 1 - (1 - e) * (1 - e);
+      if (g.h > g.w * 1.2) { c.rot = 1.44 * q; c.lift = 0.3 * Math.sin(Math.min(1.44, c.rot)); }   // upright things go over backwards
+      else {                                                                    // four legs buckle: the body drops and the head goes down
+        const low = g.w > g.h * 2.2;
+        c.drop = (low ? 0.1 : 0.3) * g.h * e * e; c.sq = 1 - (low ? 0.2 : 0.1) * q;
+        c.rot = -(low ? 0.03 : 0.13) * Math.min(1, c.dieT / 0.55);
+      }
+      if (e >= 1 && !c.landed) { c.landed = 1; puff(c.x, g.baseY, '170,150,120', def.sz > 330 ? 12 : 6); if (def.sz > 330) st.shake = Math.max(st.shake, 10); }
+      c.alpha = clamp((myth ? 2.0 : 2.5) - c.dieT, 0, 1);
+    }
+    if (myth) { const n = def.rar === 'x' ? 10 : 3; for (let i = 0; i < n; i++) if (Math.random() < dt * 60 * 0.5) mote(g.left + Math.random() * g.w, g.top + Math.random() * g.h, def.rar === 'x' ? '255,215,90' : '255,225,140'); }
+    if (c.alpha <= 0) c.dead = true;
   }
 
   function stepCreature(c, dt) {
-    const def = c.def, z = zone; c.t += dt; c.age += dt; c.flash = Math.max(0, c.flash - dt);
+    const def = c.def, z = zone, a = c.an; c.t += dt; c.age += dt; c.flash = Math.max(0, c.flash - dt);
+    if (c.xf > 0) c.xf = Math.max(0, c.xf - dt);
     const lyre = Game.has('r_lyre');
-    if (c.state === 'dying') {
-      c.dieT += dt;
-      if (def.rar === 'g') { c.rot = Math.min(1.35, c.dieT * 3.2) * (c.dir > 0 ? 1 : -1) * -1; c.alpha = clamp(1.6 - c.dieT, 0, 1); }
-      else {
-        c.alpha = clamp(1 - c.dieT / 1.0, 0, 1);
-        const g = geom(c), n = def.rar === 'x' ? 10 : 4;
-        for (let i = 0; i < n; i++) if (Math.random() < dt * 60 * 0.6) mote(g.left + Math.random() * g.w, g.top + Math.random() * g.h, def.rar === 'x' ? '255,215,90' : '255,225,140');
-      }
-      if (c.alpha <= 0) c.dead = true;
-      return;
-    }
-    if (c.react > 0) { c.react -= dt; if (c.react <= 0 && c.next) { c.state = c.next; c.next = null; } }
+    if (c.state === 'dying') { stepDying(c, dt); return; }
+    c.face += clamp(c.dir - c.face, -dt * 7, dt * 7);
+    if (c.react > 0) { c.react -= dt; if (c.react <= 0 && c.next) { c.state = c.next; c.next = null; if (c.still) { c.still = false; c.pf = a.stand; c.xf = 0.2; c.ph = (a.rest + 0.01) / a.n; } } }
     const s = def.mv === 'f' ? lerp(0.34, 0.8, c.d) : z.sFar + (1 - z.sFar) * Math.min(1, c.d);
     c.life -= dt;
     if (def.mv === 's') {
@@ -291,22 +378,40 @@
       else if (c.state === 'flee' || c.life <= 0) { c.rise -= dt * (c.state === 'flee' ? 1.1 : 0.5); if (c.rise <= 0) c.dead = true; }
       else { c.x += c.dir * def.spd * dt; if (c.x < 300 || c.x > BW - 300) c.dir *= -1; }
       if (Math.random() < dt * 1.2) ripple(c);
+      advance(c, dt, c.state === 'flee' ? 1.6 : 1);
       return;
     }
     if (def.mv === 'p') {
       if (c.state === 'grow') { c.grow = Math.min(1, c.grow + dt * 1.4); if (c.grow >= 1) c.state = 'idle'; }
       else if (c.life <= 0) { c.grow -= dt * 1.2; if (c.grow <= 0.02) c.dead = true; }
-      c.rot = Math.sin(c.t * 1.3) * 0.05;
+      if (!a) c.rot = Math.sin(c.t * 1.3) * 0.05;
+      advance(c, dt, 1);
       return;
     }
-    let sp = def.spd * s * c.pace;
-    if (c.state === 'idle') { c.idleT -= dt; if (c.idleT <= 0) c.state = 'walk'; c.rot *= 0.9; sp = 0; }
-    else if (c.state === 'walk') {
-      if (def.mv !== 'f' && Math.random() < dt * 0.14 && c.x > 150 && c.x < BW - 150) { c.state = 'idle'; c.idleT = rnd(1, 3.2); if (Math.random() < 0.25) c.dir *= -1; }
-      c.rot = Math.sin(c.t * (4 + def.spd * 0.035)) * 0.022;
+    const walker = !!a && def.mv === 'g' && !a.pp, base = def.spd * s * c.pace;
+    const vn = walker ? natSpeed(c, geom(c)) : 0;
+    let rate = 1, sp = 0;
+    // walkers move exactly as far as their legs carry them, so feet never slide
+    const go = (m, hi) => { if (!walker) { rate = m > 1.2 ? 1.5 : 1; return base * m; } const q = clamp(base * m * 1.4 / vn, 0.7, hi); rate = q; return vn * q; };
+    if (c.state === 'idle') {
+      c.idleT -= dt;
+      if (walker && !c.still) {                       // finish the stride, then stand
+        sp = go(1, 1.3); c.settle += dt;
+        if (c.fi === a.rest || c.settle > a.dur * 1.2) { c.pf = c.fi; c.xf = 0.2; c.still = true; }
+      }
+      if (c.still) { sp = 0; rate = 0; }
+      if (!a) c.rot *= 0.9;
+      if (c.idleT <= 0 && (c.still || !walker)) {
+        c.state = 'walk';
+        if (c.turn) { c.dir *= -1; c.turn = 0; }
+        if (c.still) { c.still = false; c.pf = a.stand; c.xf = 0.2; c.ph = (a.rest + 0.01) / a.n; }
+      }
+    } else if (c.state === 'walk') {
+      sp = go(1, 1.3);
+      if (def.mv !== 'f' && Math.random() < dt * 0.14 && c.x > 150 && c.x < BW - 150) { c.state = 'idle'; c.idleT = rnd(1.3, 3.4); c.settle = 0; c.turn = Math.random() < 0.25; }
+      if (!a) c.rot = c.id === 'dullahan' ? Math.sin(c.t * 7) * 0.03 : def.mv === 'f' ? Math.sin(c.t * 0.9) * 0.05 : 0;
     } else if (c.state === 'flee') {
-      sp *= (def.rar === 'x' || def.rar === 'l' ? 1.9 : 3.1) * (lyre ? 0.72 : 1);
-      c.rot = Math.sin(c.t * 14) * 0.04;
+      sp = go((def.rar === 'x' || def.rar === 'l' ? 1.9 : 3.1) * (lyre ? 0.72 : 1), 2.3);
       if (def.mv === 'f') c.yy -= 46 * dt;
     } else if (c.state === 'charge') {
       const tx = camX + viewW / 2;
@@ -314,17 +419,22 @@
       c.x += clamp(tx - c.x, -1, 1) * Math.min(Math.abs(tx - c.x), 260 * dt);
       c.dir = tx > c.x + 30 ? 1 : tx < c.x - 30 ? -1 : c.dir;
       if (def.mv === 'f') c.yy = lerp(c.yy, BH * 0.5, dt * 1.2);
-      c.rot = Math.sin(c.t * 16) * 0.05; sp = 0;
+      rate = 1.6; sp = 0;
       if (c.d >= 1.42) maul(c);
     } else if (c.state === 'retreat') {
-      c.d -= dt * 0.7; sp *= 2.4;
+      c.d -= dt * 0.7; sp = go(2.4, 2.3);
       if (c.d <= 0.55) { c.state = (def.rar === 'x' || def.rar === 'l') ? 'walk' : 'flee'; }
     }
     if (def.mv === 'h') sp *= 0.7 + 0.6 * Math.sin(c.t * 3.1);
     c.x += c.dir * sp * dt;
+    advance(c, dt, rate);
+    if (!a && def.mv === 'g' && (sp > 0 || c.state === 'charge') && Math.random() < dt * 10) {          // the few that glide kick up haze
+      const g = geom(c);
+      st.fx.push({ k: 'haze', x: c.x - c.dir * g.w * rnd(-0.3, 0.45), y: g.baseY - rnd(0, g.h * 0.05), vx: -c.dir * rnd(8, 36), vy: rnd(-24, -6), life: rnd(0.9, 1.7), t: 0, r: g.w * rnd(0.06, 0.12), col: HAZE[zone.fx] || '#b9b4a8' });
+    }
     const edge = 330;
     if (def.rar === 'x' && c.life > 0) { if (c.x < 200 && c.dir < 0) c.dir = 1; else if (c.x > BW - 200 && c.dir > 0) c.dir = -1; }
-    else if (def.rar === 'x' && c.state !== 'charge') { c.state = 'flee'; }
+    else if (def.rar === 'x' && c.state !== 'charge') { c.state = 'flee'; if (c.still) { c.still = false; c.ph = (a.rest + 0.01) / a.n; } }
     if (c.x < -edge || c.x > BW + edge || c.yy < -300) c.dead = true;
   }
 
@@ -405,7 +515,7 @@
     const order = st.cr.slice().sort((p, q) => layer(q) - layer(p));
     for (const c of order) {
       const r = hitTest(c, bx, by);
-      if (r) { hitC = c; applyHit(c, r.crit, bx, by); break; }
+      if (r) { hitC = c; applyHit(c, r, bx, by); break; }
     }
     if (!hitC) {
       const horizon = (zone.water ? zone.water[0] : zone.yFar - 0.04) * BH;
@@ -419,7 +529,7 @@
 
   function layer(c) { return c.def.mv === 'f' ? 0.5 + c.d * 0.01 : c.def.mv === 's' ? -1 + c.d * 0.1 : c.d; }
 
-  function applyHit(c, crit, bx, by) {
+  function applyHit(c, h, bx, by) {
     const def = c.def, w = st.w;
     if (def.spirit && !(w.arcane || Game.has('r_monocle'))) {
       floatTxt(bx, by - 20, 'Passes straight through!', '#aef'); Snd.play('miss', { vol: 0.5 });
@@ -432,43 +542,57 @@
       tip('Your ' + w.name + ' cannot pierce ' + (def.rar === 'x' ? def.name : 'the ' + def.name) + ' — it takes a Tier ' + def.tier + ' weapon (' + D.WEAPONS[def.tier - 1].name + '). Visit the Armory.', 6, 'tier' + def.tier);
       reactTo(c, true, bx, 0); return;
     }
-    let dmg = w.dmg * (crit ? 2.2 : 1);
-    if (def.were && !(w.silver || Game.has('r_moonsilver'))) {
+    const noSilver = def.were && !(w.silver || Game.has('r_moonsilver'));
+    c.flash = 0.12; st.hits++;
+    Snd.play('hit', { vol: 0.9, rate: rnd(0.9, 1.1) });
+    if (h.vital && !noSilver) {                          // the kill spot: one round, cleanly
+      puff(bx, by, '255,225,140', 14);
+      st.fx.push({ k: 'ring', x: bx, y: by, vx: 0, vy: 0, life: 0.55, t: 0, r: 9 });
+      c.hp = 0; kill(c, true, bx, by); return;
+    }
+    let dmg = w.dmg * 0.6 * (h.crit ? 2 : 1);
+    if (noSilver) {
       dmg *= 0.2; floatTxt(bx, by - 46, 'It regenerates!', '#cbb');
       tip('Were-beasts shrug off lead. Find the Moonsilver Ingot (Blackmire Bayou) or use the Silverthorn Crossbow.', 6, 'were');
     }
     if (def.sea && Game.has('r_trident')) dmg *= 2;
-    c.hp -= dmg; c.flash = 0.12; st.hits++;
-    Snd.play('hit', { vol: 0.9, rate: rnd(0.9, 1.1) });
-    puff(bx, by, def.rar === 'g' ? '200,180,150' : '255,225,140', crit ? 12 : 6);
-    if (crit) floatTxt(bx, by - 20, 'CRITICAL!', '#ffd24a', 30);
-    if (c.hp <= 0) kill(c, crit, bx, by);
-    else if (c.state === 'charge') { c.d = Math.max(0.3, c.d - 0.22); floatTxt(bx, by - 46, 'Staggered!', '#ffd24a'); }
+    c.hp -= dmg;
+    puff(bx, by, def.rar === 'g' ? '200,180,150' : '255,225,140', 6);
+    if (c.hp <= 0) { kill(c, false, bx, by); return; }
+    if (!noSilver) floatTxt(bx, by - 20, h.crit ? 'Head hit' : 'Wounded', '#ffb27a', 24);
+    tip(Game.knows(def.id) ? 'Wounded, not killed. Its kill spot is ' + window.MAN[def.id][0] + ' — the red ring in your scope.'
+      : 'Body shots only wound. Every creature has one kill spot — search the sites on the World Map for its Field Manual page.', 6, 'wound');
+    if (c.state === 'charge') { c.d = Math.max(0.3, c.d - 0.22); floatTxt(bx, by - 46, 'Staggered!', '#ffd24a'); }
     else reactTo(c, true, bx, 0);
   }
 
-  function kill(c, crit, bx, by) {
+  function kill(c, clean, bx, by) {
     const def = c.def, R = D.RAR[def.rar], S = Game.S;
-    c.state = 'dying'; c.dieT = 0;
-    const prev = S.best[def.id], first = !prev;
-    let gold = def.gold * (0.8 + (c.score - 50) / 50 * 0.5) * (crit ? 1.25 : 1);
+    c.state = 'dying'; c.dieT = 0; c.vy = 0; c.fi = frameOf(c); c.xf = 0;
+    const prev = S.best[def.id], first = !prev, knew = Game.knows(def.id);
+    let gold = def.gold * (0.8 + (c.score - 50) / 50 * 0.5) * (clean ? 1.5 : 1);
     if (first && def.rar !== 'g' && def.rar !== 'x') gold *= 2;
     gold = Math.max(5, Math.round(gold / 5) * 5);
     const ren = Math.round(R.renown * (first && def.rar !== 'x' ? 3 : 1));
     const record = !first && c.score > prev.s;
-    st.bag.push({ id: def.id, gold, ren, crit, score: c.score, first, record });
+    st.bag.push({ id: def.id, gold, ren, crit: clean, score: c.score, first, record });
     st.gold += gold; st.ren += ren;
     Game.recordKill(def.id, c.score, gold, ren);
     const g = geom(c);
+    if (clean) {
+      floatTxt(bx, by - 26, 'KILL SHOT', '#ffd24a', def.rar === 'g' ? 28 : 36);
+      if (def.rar !== 'g') { const d = def.rar === 'x' ? 2.4 : def.rar === 'l' ? 1.5 : def.rar === 'r' ? 1.0 : 0.7; st.kc = { x: bx, y: by, t: 0, d }; st.slow = Math.max(st.slow, d); }
+    }
     floatTxt(c.x, g.top - 10, '+' + gold.toLocaleString() + ' gold', '#ffe07a', def.rar === 'g' ? 24 : 32);
     if (ren) floatTxt(c.x, g.top - 44, '+' + ren.toLocaleString() + ' renown', R.color, 24);
-    feed(def, gold, crit, first);
+    feed(def, gold, clean, first);
+    if (!knew) tip('Now you know where the ' + def.name + ' is weakest: ' + window.MAN[def.id][0] + '. Page added to your Field Manual.', 5);
     if (def.rar === 'x') {
-      st.slow = 2.6; Snd.play('fanfare_unique', { vol: 1 }); Snd.play('dissolve', { vol: 0.8 });
+      st.slow = Math.max(st.slow, 2.6); Snd.play('fanfare_unique', { vol: 1 }); Snd.play('dissolve', { vol: 0.8 });
       banner('x', 'ONE OF A KIND', def.name + '  ·  +' + gold.toLocaleString() + ' gold  ·  +' + ren.toLocaleString() + ' renown', 6);
       for (let i = 0; i < 90; i++) mote(g.left + Math.random() * g.w, g.top + Math.random() * g.h, '255,215,90');
     } else if (def.rar === 'l') {
-      st.slow = 1.2; Snd.play('fanfare_rare', { vol: 1 }); Snd.play('dissolve', { vol: 0.7 });
+      st.slow = Math.max(st.slow, 1.2); Snd.play('fanfare_rare', { vol: 1 }); Snd.play('dissolve', { vol: 0.7 });
       banner('l', 'LEGENDARY TROPHY', def.name + (first ? '  ·  new species!' : '') + '  ·  +' + gold.toLocaleString() + ' gold', 4.2);
     } else if (def.rar === 'r') {
       Snd.play('fanfare_rare', { vol: 0.6, rate: 1.12 }); Snd.play('dissolve', { vol: 0.6 });
@@ -476,7 +600,7 @@
     } else if (def.rar === 'u') {
       Snd.play('dissolve', { vol: 0.6 }); Snd.play('coin', { vol: 0.6, delay: 0.15 });
       if (first) banner('u', 'NEW SPECIES', def.name + ' added to your Trophy Lodge', 2.6);
-    } else { Snd.play('coin', { vol: 0.5, delay: 0.1 }); if (first) tip(def.name + ' bagged — common game earns gold but no Mythic Renown.', 4, 'game'); }
+    } else { Snd.play('coin', { vol: 0.5, delay: 0.1 }); if (first && knew) tip(def.name + ' bagged — common game earns gold but no Mythic Renown.', 4, 'game'); }
     hudBag();
   }
 
@@ -518,7 +642,7 @@
     const R = D.RAR[def.rar], el = document.createElement('div');
     el.className = 'fd'; el.style.borderColor = R.color;
     el.innerHTML = '<img src="assets/c/' + def.id + '.webp"><span><b style="color:' + R.color + '">' + def.name + '</b><br>' +
-      (first ? '<em>NEW</em> ' : '') + (crit ? '<em class="cr">CRIT</em> ' : '') + '+' + gold.toLocaleString() + 'g</span>';
+      (first ? '<em>NEW</em> ' : '') + (crit ? '<em class="cr">KILL SHOT</em> ' : '') + '+' + gold.toLocaleString() + 'g</span>';
     const f = $('h-feed'); f.prepend(el);
     while (f.children.length > 5) f.removeChild(f.lastChild);
     setTimeout(() => el.classList.add('out'), 6000); setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 6800);
@@ -570,6 +694,7 @@
     if (st.reloadT > 0) { st.reloadT -= rdt; if (st.reloadT <= 0) { st.ammo = st.w.mag; hudAmmo(); } else if (!st._rl) { st._rl = 1; hudAmmo(); } } else st._rl = 0;
     if (st.callCd > 0) st.callCd -= dt;
     if (st.safeT > 0) st.safeT -= dt;
+    if (st.kc) { st.kc.t += rdt; if (st.kc.t >= st.kc.d) st.kc = null; }
     // spawning
     st.spawnT -= dt;
     const alive = st.cr.filter(c => c.state !== 'dying').length;
@@ -610,17 +735,19 @@
     $('h-breath').classList.toggle('winded', st.winded);
     // aim tag
     const tag = $('h-tag');
-    if (st.scoped) {
-      const a = aimPt(), bx = a.x / k + camX, by = a.y / k + camY; let found = null;
+    if (st.scoped && !st.kc) {
+      const a = aimPt(), bx = a.x / k + camX, by = a.y / k + camY; let found = null, fh = null;
       const order = st.cr.slice().sort((p, q) => layer(q) - layer(p));
-      for (const c of order) { if (hitTest(c, bx, by)) { found = c; break; } }
+      for (const c of order) { const h = hitTest(c, bx, by); if (h) { found = c; fh = h; break; } }
       if (found) {
-        const def = found.def, R = D.RAR[def.rar], known = !!Game.S.best[def.id];
-        const key = def.id + (found.hp < def.hp ? Math.ceil(found.hp / def.hp * 20) : 'f');
+        const def = found.def, R = D.RAR[def.rar], known = Game.knows(def.id), on = known && fh.vital;
+        const key = def.id + (found.hp < def.hp ? Math.ceil(found.hp / def.hp * 20) : 'f') + (on ? 'v' : '');
         if (st.tagId !== key) {
           st.tagId = key;
-          const warn = st.w.tier < def.tier ? '<span class="warn">Needs Tier ' + def.tier + ' weapon</span>' : (def.spirit && !(st.w.arcane || Game.has('r_monocle'))) ? '<span class="warn">Spirit — immune</span>' : '';
+          const warn = st.w.tier < def.tier ? '<span class="warn">Needs Tier ' + def.tier + ' weapon</span>' : (def.spirit && !(st.w.arcane || Game.has('r_monocle'))) ? '<span class="warn">Spirit — immune</span>'
+            : (def.were && !(st.w.silver || Game.has('r_moonsilver'))) ? '<span class="warn">Needs silver</span>' : '';
           tag.innerHTML = '<b style="color:' + R.color + '">' + (known ? def.name : '??? — unknown species') + '</b><span class="rr">' + R.name + (def.rar === 'g' ? ' · no renown' : '') + '</span>' + warn +
+            (known ? '<span class="vt' + (on ? ' on' : '') + '">' + (on ? '● On the kill spot' : 'Kill shot: ' + window.MAN[def.id][0]) + '</span>' : '<span class="vt unk">Kill spot unknown — no Field Manual page</span>') +
             (found.hp < def.hp ? '<div class="hpb"><i style="width:' + clamp(found.hp / def.hp, 0, 1) * 100 + '%"></i></div>' : '');
         }
         tag.classList.add('show');
@@ -648,35 +775,63 @@
     return shadowC;
   }
   function drawCreature(c, cr, lens, view) {
-    const im = img('assets/c/' + cr.id + '.webp'); if (!ok(im)) return;
-    const def = cr.def, g = geom(cr), mv = def.mv, big = Math.max(g.w, g.h);
-    if (g.left - big * 0.4 > view.x1 || g.left + g.w + big * 0.4 < view.x0 || g.top - big * 0.4 > view.y1 || g.top + g.h + big * 0.4 < view.y0) return;
+    const def = cr.def, a = cr.an, mv = def.mv, dying = cr.state === 'dying';
+    const sheet = a ? img('assets/a/' + cr.id + '.webp') : null, im = img('assets/c/' + cr.id + '.webp');
+    const useA = !!a && ok(sheet); if (!useA && !ok(im)) return;
+    const g = geom(cr), big = Math.max(g.w, g.h);
+    if (g.left - big * 0.9 > view.x1 || g.left + g.w + big * 0.9 < view.x0 || g.top - big * 0.9 > view.y1 || g.top + g.h + big * 0.9 < view.y0) return;
     c.save();
     c.globalAlpha = cr.alpha;
-    if ((mv === 'g' || mv === 'h' || mv === 'p') && cr.state !== 'dying') {
+    if ((mv === 'g' || mv === 'h' || mv === 'p') && !dying) {
       const sh = Math.max(5, g.w * 0.13);
       c.globalAlpha = cr.alpha * (mv === 'h' ? 0.4 : 0.8);
       c.drawImage(shadowSprite(), cr.x - g.w * 0.46, g.baseY - sh * 0.5 + 1, g.w * 0.92, sh);
       c.globalAlpha = cr.alpha;
     }
     const glow = def.glow || (def.rar === 'x' ? '#ffd76a' : def.rar === 'l' ? '#d9a8ff' : (lens && def.rar === 'r' && st.optic) ? '#55aaff' : null);
-    if (glow && cr.state !== 'dying') {
+    if (glow && !dying) {
       const r = big * 0.66, cy = g.top + g.h * 0.5, pulse = 0.3 + 0.1 * Math.sin(cr.t * 3);
       c.globalCompositeOperation = 'lighter'; c.globalAlpha = cr.alpha * pulse;
       c.drawImage(glowSprite(glow), cr.x - r, cy - r, r * 2, r * 2);
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = cr.alpha;
       if (!lens && (def.rar === 'x' || def.rar === 'l') && Math.random() < 0.25) mote(g.left + Math.random() * g.w, g.top + Math.random() * g.h, def.rar === 'x' ? '255,215,90' : '230,200,255');
     }
-    if (mv === 's') { c.beginPath(); c.rect(cr.x - g.w, g.baseY - g.h * 1.3, g.w * 2, g.h * 1.3); c.clip(); }
+    if (mv === 's') { c.beginPath(); c.rect(cr.x - g.w * 1.5, g.baseY - g.h * 1.4, g.w * 3, g.h * 1.4); c.clip(); }
+    else if (dying && cr.drop) { c.beginPath(); c.rect(cr.x - big * 1.5, g.baseY - big * 2.5, big * 3, big * 2.5 + 1); c.clip(); }
     const py = mv === 'f' ? g.top + g.h / 2 : g.top + g.h;
-    c.translate(cr.x, py);
-    if (cr.dir > 0) c.scale(-1, 1);
+    c.translate(cr.x, py - (dying ? cr.lift * g.w - cr.drop : 0));
+    let fx = -cr.face; if (Math.abs(fx) < 0.1) fx = fx < 0 ? -0.1 : 0.1;
+    c.scale(fx, 1);
     if (cr.rot) c.rotate(cr.rot);
-    if (mv === 'f') c.scale(1, 1 + 0.05 * Math.sin(cr.t * 9));
+    if (cr.sq !== 1) c.scale(1, cr.sq);
     if (def.spirit) c.globalAlpha = cr.alpha * (0.75 + 0.2 * Math.sin(cr.t * 2));
     if (cr.flash > 0) c.filter = 'brightness(2.3)';
-    c.drawImage(im, -g.w / 2, mv === 'f' ? -g.h / 2 : -g.h, g.w, g.h);
+    const oy = mv === 'f' ? -g.h / 2 : -g.h;
+    if (useA) {
+      const cw = g.w / a.aw, ch = g.h / a.ah, ox = -g.w / 2 - a.ax * cw, o2 = oy - a.ay * ch, f = cr.fi;
+      c.drawImage(sheet, (f % a.cols) * a.cw, Math.floor(f / a.cols) * a.ch, a.cw, a.ch, ox, o2, cw, ch);
+      if (cr.xf > 0 && cr.pf !== f) {                 // blend out of the last pose
+        const p = cr.pf; c.globalAlpha *= cr.xf / 0.2;
+        c.drawImage(sheet, (p % a.cols) * a.cw, Math.floor(p / a.cols) * a.ch, a.cw, a.ch, ox, o2, cw, ch);
+      }
+    } else c.drawImage(im, -g.w / 2, oy, g.w, g.h);
     c.restore();
+    if (!a && mv === 'g' && !dying) {                 // ground haze around the feet of the few that glide
+      c.save(); c.globalAlpha = cr.alpha * 0.85;
+      c.drawImage(glowSprite(HAZE[zone.fx] || '#b9b4a8'), cr.x - g.w * 0.66, g.baseY - g.h * 0.16, g.w * 1.32, g.h * 0.3);
+      c.restore();
+    }
+    if (lens && !dying && Game.knows(def.id)) {       // the kill spot, once you have read its page
+      const v = spot(cr, g, 1), r = v.r * (1 + 0.07 * Math.sin(st.t * 6)), lw = 2.2 * pr / (zoomF() * k);
+      c.save(); c.translate(v.x, v.y); c.globalAlpha = 0.9 * cr.alpha;
+      for (let pass = 0; pass < 2; pass++) {
+        c.strokeStyle = pass ? 'rgba(255,72,48,0.95)' : 'rgba(0,0,0,0.55)'; c.lineWidth = pass ? lw : lw * 2.6;
+        c.beginPath(); c.arc(0, 0, r, 0, 6.3);
+        for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2 + Math.PI / 4; c.moveTo(Math.cos(an) * r * 1.0, Math.sin(an) * r * 1.0); c.lineTo(Math.cos(an) * r * 1.45, Math.sin(an) * r * 1.45); }
+        c.stroke();
+      }
+      c.restore();
+    }
   }
   function hexA(h, a) {
     if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
@@ -717,9 +872,18 @@
       c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.3); c.fill();
     }
     c.restore();
-    for (const p of st.fx) if (p.k === 'puff') {
-      const a = 1 - p.t / p.life; c.fillStyle = 'rgba(' + p.col + ',' + (a * 0.8).toFixed(3) + ')';
-      c.beginPath(); c.arc(p.x, p.y, p.r * (1 + p.t * 2), 0, 6.3); c.fill();
+    for (const p of st.fx) {
+      if (p.k === 'puff') {
+        const a = 1 - p.t / p.life; c.fillStyle = 'rgba(' + p.col + ',' + (a * 0.8).toFixed(3) + ')';
+        c.beginPath(); c.arc(p.x, p.y, p.r * (1 + p.t * 2), 0, 6.3); c.fill();
+      } else if (p.k === 'haze') {
+        const a = Math.sin(Math.PI * p.t / p.life), r = p.r * (1 + p.t * 1.3);
+        c.globalAlpha = a * 0.5; c.drawImage(glowSprite(p.col), p.x - r, p.y - r, r * 2, r * 2); c.globalAlpha = 1;
+      } else if (p.k === 'ring') {
+        const q = p.t / p.life;
+        c.strokeStyle = 'rgba(255,225,150,' + (1 - q).toFixed(3) + ')'; c.lineWidth = 3 * (1 - q) + 0.5;
+        c.beginPath(); c.arc(p.x, p.y, p.r * (1 + q * 7), 0, 6.3); c.stroke();
+      }
     }
     drawWeather(c, view, lens);
     if (st.light > 0) { c.fillStyle = 'rgba(235,240,255,' + (st.light * 0.22).toFixed(3) + ')'; c.fillRect(0, 0, BW, BH); }
@@ -738,8 +902,15 @@
     const c = cx; if (!c) return;
     let shx = 0, shy = 0;
     if (st.shake > 0) { shx = rnd(-1, 1) * st.shake * 0.4 * pr; shy = rnd(-1, 1) * st.shake * 0.4 * pr; }
-    c.setTransform(k, 0, 0, k, -camX * k + shx, -camY * k + shy);
-    drawScene(c, false, { x0: camX - 30, y0: camY - 30, x1: camX + W / k + 30, y1: camY + Hh / k + 30 });
+    let tx = -camX * k + shx, ty = -camY * k + shy, kz = 1, kce = 0;
+    const kc = st.kc;
+    if (kc) {                                          // kill-cam: push in on the shot
+      kce = Math.pow(Math.sin(Math.PI * Math.min(1, kc.t / kc.d)), 0.6); kz = 1 + 0.6 * kce;
+      const px = (kc.x - camX) * k, py = (kc.y - camY) * k;
+      tx = px + kz * (tx - px) + (W / 2 - px) * 0.35 * kce; ty = py + kz * (ty - py) + (Hh / 2 - py) * 0.35 * kce;
+    }
+    c.setTransform(k * kz, 0, 0, k * kz, tx, ty);
+    drawScene(c, false, { x0: -tx / (k * kz) - 30, y0: -ty / (k * kz) - 30, x1: (W - tx) / (k * kz) + 30, y1: (Hh - ty) / (k * kz) + 30 });
     c.setTransform(1, 0, 0, 1, 0, 0);
     // vignette
     if (!vig) {
@@ -766,7 +937,9 @@
       c.restore();
     }
     const a = aimPt();
-    if (st.scoped) {
+    if (kc) {
+      const bh = Hh * 0.085 * kce; c.fillStyle = '#000'; c.fillRect(0, 0, W, bh); c.fillRect(0, Hh - bh, W, bh);
+    } else if (st.scoped) {
       const R = Math.min(W, Hh) * 0.27, Z = zoomF(), lx = st.sx, ly = st.sy;
       c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, 0, W, Hh);
       c.save();
@@ -850,5 +1023,5 @@
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { for (const q in keys) keys[q] = false; });
-  Hunt._dbg = () => ({ st, zone, geom, spawn, kill, draw, fire, tick: dt => { update(dt, dt); draw(); }, camX: () => camX, k: () => k });
+  Hunt._dbg = () => ({ st, zone, geom, spawn, kill, draw, fire, spot, hitTest, applyHit, tick: dt => { update(dt, dt); draw(); }, camX: () => camX, k: () => k });
 })();

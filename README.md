@@ -4,7 +4,9 @@ A browser hunting game where the quarry is the stuff of legend: Bigfoot, the Jac
 
 **Play it:** https://legendsequip.github.io/legends-of-the-hunt/
 
-- 87 creatures across 9 hunting grounds on a world map
+- 87 creatures across 9 hunting grounds on a world map, with real animated walk cycles
+- Every creature has one kill spot: hit it and the animal drops; anything else only wounds it
+- An explorable map: 36 sites to search for Field Manual pages that mark each kill spot in your scope
 - 6 weapons, field gear, and 9 hidden relics that unlock tougher quarry
 - A Trophy Lodge that mounts every species you bring home
 - 9 one-of-a-kind legends, each of which can be taken only once

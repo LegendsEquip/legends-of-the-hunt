@@ -55,85 +55,85 @@
      move: g ground · f flyer · h hover · s swimmer · p plant     behaviour: sk skittish · ca calm · ag aggressive */
   const Z = {};
   Z.pines = [
-    ['deer', 'White-tailed Deer', 'g', 1, 40, 300, 'g', 'sk', 60, 70, [.12, .2, .12], '', 'Perfectly ordinary. Pays the bills, impresses nobody at the Lodge.'],
-    ['turkey', 'Wild Turkey', 'g', 1, 20, 170, 'g', 'sk', 30, 55, [.12, .22, .11], '', 'Loud, proud and entirely real.'],
-    ['rabbit', 'Cottontail Rabbit', 'g', 1, 10, 100, 'g', 'sk', 20, 120, [.14, .3, .15], '', 'Check twice for antlers before you brag about it.'],
-    ['snipe', 'The Snipe', 'u', 1, 10, 90, 'g', 'sk', 160, 110, [.56, .3, .17], '', 'Generations of campers were sent to hunt it with a pillowcase and a flashlight. Turns out it was real the whole time.'],
-    ['jackalope', 'Jackalope', 'u', 1, 30, 130, 'g', 'sk', 260, 135, [.13, .3, .15], '', 'Half jackrabbit, half antelope, all attitude. Said to sing along with cowboys around the campfire.'],
-    ['gremlin', 'Gremlin', 'u', 2, 110, 190, 'g', 'ag', 340, 85, [.32, .16, .15], 'growl', 'Blamed for every mechanical failure since 1923. This one still has the wrench.'],
-    ['hodag', 'Hodag', 'r', 2, 220, 290, 'g', 'ag', 950, 70, [.13, .42, .13], 'growl', "Wisconsin's most ferocious export: horns, spines and a grin full of bad intentions."],
-    ['bigfoot', 'Bigfoot', 'l', 2, 300, 400, 'g', 'ca', 5200, 62, [.36, .09, .10], 'growl', 'Eight feet of blurry photograph. Walks like he has somewhere better to be.'],
-    ['mothman', 'The Mothman', 'x', 2, 420, 380, 'f', 'ca', 25000, 95, [.2, .46, .10], 'screech', 'Red eyes over Point Pleasant. There is only one, and it is said to appear just before disaster strikes.']
+    ['deer', 'White-tailed Deer', 'g', 1, 40, 300, 'g', 'sk', 60, 70, [.11, .23, .09], '', 'Perfectly ordinary. Pays the bills, impresses nobody at the Lodge.'],
+    ['turkey', 'Wild Turkey', 'g', 1, 20, 170, 'g', 'sk', 30, 55, [.1, .2, .09], '', 'Loud, proud and entirely real.'],
+    ['rabbit', 'Cottontail Rabbit', 'g', 1, 10, 100, 'g', 'sk', 20, 120, [.13, .33, .12], '', 'Check twice for antlers before you brag about it.'],
+    ['snipe', 'The Snipe', 'u', 1, 10, 90, 'g', 'sk', 160, 110, [.46, .2, .11], '', 'Generations of campers were sent to hunt it with a pillowcase and a flashlight. Turns out it was real the whole time.'],
+    ['jackalope', 'Jackalope', 'u', 1, 30, 130, 'g', 'sk', 260, 135, [.13, .42, .11], '', 'Half jackrabbit, half antelope, all attitude. Said to sing along with cowboys around the campfire.'],
+    ['gremlin', 'Gremlin', 'u', 2, 110, 190, 'g', 'ag', 340, 85, [.3, .22, .14], 'growl', 'Blamed for every mechanical failure since 1923. This one still has the wrench.'],
+    ['hodag', 'Hodag', 'r', 2, 220, 290, 'g', 'ag', 950, 70, [.12, .45, .12], 'growl', "Wisconsin's most ferocious export: horns, spines and a grin full of bad intentions."],
+    ['bigfoot', 'Bigfoot', 'l', 2, 300, 400, 'g', 'ca', 5200, 62, [.27, .1, .09], 'growl', 'Eight feet of blurry photograph. Walks like he has somewhere better to be.'],
+    ['mothman', 'The Mothman', 'x', 2, 420, 380, 'f', 'ca', 25000, 95, [.18, .47, .09], 'screech', 'Red eyes over Point Pleasant. There is only one, and it is said to appear just before disaster strikes.']
   ];
   Z.fae = [
-    ['fox', 'Red Fox', 'g', 1, 30, 190, 'g', 'sk', 45, 95, [.1, .35, .12], '', 'Clever, quick and common as clover.'],
-    ['owl', 'Barn Owl', 'g', 1, 15, 170, 'f', 'sk', 40, 120, [.2, .62, .12], '', 'Silent wings, heart-shaped face, no magical properties whatsoever.'],
-    ['badger', 'Badger', 'g', 1, 40, 170, 'g', 'ca', 50, 50, [.09, .5, .11], '', 'Grumpy, stripy and thoroughly mundane.'],
-    ['sprite', 'Wood Sprite', 'u', 1, 15, 100, 'h', 'sk', 210, 120, [.22, .2, .13], 'fae', "A flicker of iridescent wings. Blink and you'll swear it was a dragonfly."],
+    ['fox', 'Red Fox', 'g', 1, 30, 190, 'g', 'sk', 45, 95, [.09, .32, .1], '', 'Clever, quick and common as clover.'],
+    ['owl', 'Barn Owl', 'g', 1, 15, 170, 'f', 'sk', 40, 120, [.14, .63, .11], '', 'Silent wings, heart-shaped face, no magical properties whatsoever.'],
+    ['badger', 'Badger', 'g', 1, 40, 170, 'g', 'ca', 50, 50, [.09, .48, .1], '', 'Grumpy, stripy and thoroughly mundane.'],
+    ['sprite', 'Wood Sprite', 'u', 1, 15, 100, 'h', 'sk', 210, 120, [.2, .2, .11], 'fae', "A flicker of iridescent wings. Blink and you'll swear it was a dragonfly."],
     ['gnome', 'Garden Gnome', 'u', 1, 40, 150, 'g', 'sk', 230, 60, [.36, .4, .13], '', 'Not the ceramic kind. Keeps a lantern lit for travellers and a grudge for hunters.'],
     ['leprechaun', 'Leprechaun', 'r', 2, 100, 160, 'g', 'sk', 1500, 125, [.36, .2, .13], 'fae', 'Never lets go of the pot. Bag him and the gold is yours.'],
-    ['elf', 'Wood Elf', 'r', 2, 150, 300, 'g', 'sk', 1000, 90, [.32, .1, .09], '', 'Older than the oaks and twice as quiet. Hears your safety click from a mile away.'],
-    ['unicorn', 'Unicorn', 'l', 2, 380, 360, 'g', 'sk', 7000, 85, [.12, .16, .11], 'whinny', 'Purity on four hooves. It only shows itself where the light falls gold.'],
-    ['questing', 'The Questing Beast', 'x', 3, 800, 370, 'g', 'ca', 30000, 80, [.09, .2, .10], 'howl', "Serpent's head, leopard's body, lion's haunches. King Pellinore chased it his whole life. One beast, one chance."]
+    ['elf', 'Wood Elf', 'r', 2, 150, 300, 'g', 'sk', 1000, 90, [.22, .1, .085], '', 'Older than the oaks and twice as quiet. Hears your safety click from a mile away.'],
+    ['unicorn', 'Unicorn', 'l', 2, 380, 360, 'g', 'sk', 7000, 85, [.1, .22, .1], 'whinny', 'Purity on four hooves. It only shows itself where the light falls gold.'],
+    ['questing', 'The Questing Beast', 'x', 3, 800, 370, 'g', 'ca', 30000, 80, [.08, .18, .09], 'howl', "Serpent's head, leopard's body, lion's haunches. King Pellinore chased it his whole life. One beast, one chance."]
   ];
   Z.bayou = [
-    ['gator', 'American Alligator', 'g', 2, 110, 360, 'g', 'ca', 110, 40, [.1, .45, .1], '', 'A dinosaur that never got the memo. Real, and really bitey.'],
-    ['heron', 'Great Blue Heron', 'g', 1, 15, 250, 'g', 'sk', 40, 45, [.27, .09, .08], '', 'Stands very still. Judges you silently.'],
-    ['bullfrog', 'Bullfrog', 'g', 1, 8, 85, 'g', 'sk', 15, 90, [.16, .36, .16], '', 'The loudest thing in the swamp that is not a monster.'],
+    ['gator', 'American Alligator', 'g', 2, 110, 360, 'g', 'ca', 110, 40, [.08, .42, .08], '', 'A dinosaur that never got the memo. Real, and really bitey.'],
+    ['heron', 'Great Blue Heron', 'g', 1, 15, 250, 'g', 'sk', 40, 45, [.25, .08, .07], '', 'Stands very still. Judges you silently.'],
+    ['bullfrog', 'Bullfrog', 'g', 1, 8, 85, 'g', 'sk', 15, 90, [.14, .35, .13], '', 'The loudest thing in the swamp that is not a monster.'],
     ['wisp', "Will-o'-the-Wisp", 'u', 1, 60, 120, 'h', 'sk', 320, 70, [.4, .5, .26], 'fae', 'A lantern with no hand to hold it. Ordinary bullets pass straight through.', { spirit: 1, glow: '#7ff' }],
     ['maneater', 'Man-Eating Plant', 'u', 2, 250, 330, 'p', 'ca', 460, 0, [.3, .22, .2], 'growl', 'It does not chase. It waits. Mind where you step.'],
     ['chupacabra', 'Chupacabra', 'r', 2, 200, 260, 'g', 'ag', 1150, 110, [.1, .42, .12], 'growl', 'The goat-sucker. Leathery, spined and very fast when it smells livestock.'],
-    ['rougarou', 'Rougarou', 'r', 3, 380, 360, 'g', 'ag', 1600, 85, [.26, .16, .11], 'howl', "The bayou's own werewolf, draped in Spanish moss. Shrugs off anything that isn't silver.", { were: 1 }],
+    ['rougarou', 'Rougarou', 'r', 3, 380, 360, 'g', 'ag', 1600, 85, [.13, .2, .1], 'howl', "The bayou's own werewolf, draped in Spanish moss. Shrugs off anything that isn't silver.", { were: 1 }],
     ['hydra', 'Lernaean Hydra', 'l', 4, 1300, 470, 'g', 'ag', 9000, 45, [.2, .2, .15], 'roar', 'Cut off one head and two grow back, so aim for the heart.'],
-    ['jerseydevil', 'The Jersey Devil', 'x', 3, 900, 400, 'f', 'ag', 35000, 110, [.08, .36, .08], 'screech', "Mother Leeds' thirteenth child, on the wing since 1735. There has only ever been one."]
+    ['jerseydevil', 'The Jersey Devil', 'x', 3, 900, 400, 'f', 'ag', 35000, 110, [.07, .42, .08], 'screech', "Mother Leeds' thirteenth child, on the wing since 1735. There has only ever been one."]
   ];
   Z.mesa = [
     ['coyote', 'Coyote', 'g', 1, 40, 210, 'g', 'sk', 50, 100, [.1, .3, .12], '', 'Sings at the moon, steals your lunch.'],
-    ['roadrunner', 'Greater Roadrunner', 'g', 1, 12, 130, 'g', 'sk', 35, 230, [.1, .25, .1], '', 'Fast. Annoyingly fast.'],
-    ['rattlesnake', 'Diamondback Rattlesnake', 'g', 1, 15, 140, 'g', 'ca', 30, 25, [.1, .25, .1], '', "Gives fair warning, which is more than most things out here."],
-    ['cactuscat', 'Cactus Cat', 'u', 2, 120, 190, 'g', 'sk', 290, 105, [.1, .36, .12], 'growl', 'A bobcat upholstered in thorns. Gets rowdy on fermented cactus sap.'],
-    ['cockatrice', 'Cockatrice', 'u', 2, 160, 250, 'g', 'ag', 430, 75, [.12, .16, .1], 'screech', "Hatched from a rooster's egg under a toad. The stare is the dangerous end."],
+    ['roadrunner', 'Greater Roadrunner', 'g', 1, 12, 130, 'g', 'sk', 35, 230, [.1, .2, .09], '', 'Fast. Annoyingly fast.'],
+    ['rattlesnake', 'Diamondback Rattlesnake', 'g', 1, 15, 140, 'g', 'ca', 30, 25, [.15, .14, .08], '', "Gives fair warning, which is more than most things out here."],
+    ['cactuscat', 'Cactus Cat', 'u', 2, 120, 190, 'g', 'sk', 290, 105, [.09, .52, .11], 'growl', 'A bobcat upholstered in thorns. Gets rowdy on fermented cactus sap.'],
+    ['cockatrice', 'Cockatrice', 'u', 2, 160, 250, 'g', 'ag', 430, 75, [.11, .17, .09], 'screech', "Hatched from a rooster's egg under a toad. The stare is the dangerous end."],
     ['basilisk', 'Basilisk', 'r', 3, 420, 330, 'g', 'ag', 1450, 45, [.2, .26, .12], 'growl', 'King of serpents. Wears its crown and kills with a glance.'],
     ['thunderbird', 'Thunderbird', 'r', 3, 480, 460, 'f', 'ca', 1900, 150, [.15, .45, .08], 'screech', 'Storms ride on its wings and lightning lives in its feathers.', { glow: '#6af' }],
     ['manticore', 'Manticore', 'r', 4, 900, 400, 'g', 'ag', 2300, 85, [.15, .56, .13], 'roar', "Lion's body, dragon's wings, scorpion's tail and a very poor temper."],
-    ['sphinx', 'Sphinx', 'l', 4, 1200, 420, 'g', 'ca', 8200, 55, [.12, .2, .1], 'growl', 'Asks a riddle before she eats you. Hunters rarely know the answer.'],
-    ['phoenix', 'The Phoenix', 'x', 4, 1600, 460, 'f', 'ca', 45000, 130, [.1, .3, .08], 'screech', "There is only ever one. It burns, it rises, and tonight it is in your sights.", { glow: '#fa3' }]
+    ['sphinx', 'Sphinx', 'l', 4, 1200, 420, 'g', 'ca', 8200, 55, [.11, .19, .09], 'growl', 'Asks a riddle before she eats you. Hunters rarely know the answer.'],
+    ['phoenix', 'The Phoenix', 'x', 4, 1600, 460, 'f', 'ca', 45000, 130, [.09, .42, .07], 'screech', "There is only ever one. It burns, it rises, and tonight it is in your sights.", { glow: '#fa3' }]
   ];
   Z.olympus = [
     ['boar', 'Wild Boar', 'g', 2, 110, 220, 'g', 'ag', 90, 95, [.1, .5, .14], '', 'Four hundred pounds of bad attitude and bacon.'],
-    ['ibex', 'Alpine Ibex', 'g', 1, 60, 250, 'g', 'sk', 70, 80, [.12, .22, .11], '', 'Magnificent horns. Still just a goat.'],
-    ['peacock', 'Peafowl', 'g', 1, 15, 200, 'g', 'sk', 40, 50, [.08, .2, .07], '', 'Looks mythical. Is not.'],
+    ['ibex', 'Alpine Ibex', 'g', 1, 60, 250, 'g', 'sk', 70, 80, [.1, .3, .09], '', 'Magnificent horns. Still just a goat.'],
+    ['peacock', 'Peafowl', 'g', 1, 15, 200, 'g', 'sk', 40, 50, [.07, .15, .06], '', 'Looks mythical. Is not.'],
     ['satyr', 'Satyr', 'u', 2, 150, 300, 'g', 'sk', 360, 95, [.42, .09, .1], 'fae', 'Plays the pipes, drinks the wine, and runs when the music stops.'],
     ['harpy', 'Harpy', 'u', 2, 170, 310, 'f', 'ag', 460, 150, [.15, .5, .09], 'screech', "Snatcher of suppers. You'll smell her before you see her."],
     ['centaur', 'Centaur', 'r', 3, 480, 400, 'g', 'ag', 1700, 120, [.26, .1, .08], 'whinny', 'Half horse, half man, armed and not at all pleased to see you.'],
     ['minotaur', 'Minotaur', 'r', 4, 1000, 410, 'g', 'ag', 2500, 80, [.46, .1, .1], 'roar', 'Out of the labyrinth and in no mood for string.'],
     ['griffin', 'Griffin', 'r', 4, 900, 420, 'g', 'ca', 2700, 70, [.12, .3, .1], 'screech', 'Eagle in front, lion behind, guardian of gold throughout.'],
-    ['pegasus', 'Pegasus', 'l', 3, 600, 430, 'f', 'sk', 8600, 150, [.12, .3, .09], 'whinny', 'Born of sea foam and thunder. Only the patient ever see it.'],
-    ['cyclops', 'Cyclops', 'l', 4, 1800, 520, 'g', 'ag', 9600, 50, [.36, .1, .1], 'roar', 'One eye, one club, one very large problem.'],
-    ['medusa', 'Medusa', 'x', 4, 1500, 340, 'g', 'ca', 50000, 45, [.2, .2, .12], 'wail', "The last Gorgon. Never meet her gaze—sight her only through Perseus' mirror.", { req: 'r_mirror' }]
+    ['pegasus', 'Pegasus', 'l', 3, 600, 430, 'f', 'sk', 8600, 150, [.08, .43, .08], 'whinny', 'Born of sea foam and thunder. Only the patient ever see it.'],
+    ['cyclops', 'Cyclops', 'l', 4, 1800, 520, 'g', 'ag', 9600, 50, [.26, .1, .085], 'roar', 'One eye, one club, one very large problem.'],
+    ['medusa', 'Medusa', 'x', 4, 1500, 340, 'g', 'ca', 50000, 45, [.14, .21, .1], 'wail', "The last Gorgon. Never meet her gaze—sight her only through Perseus' mirror.", { req: 'r_mirror' }]
   ];
   Z.loch = [
-    ['stag', 'Red Deer Stag', 'g', 2, 90, 330, 'g', 'sk', 100, 80, [.1, .16, .1], '', 'Monarch of the glen. Lovely antlers, zero magic.'],
+    ['stag', 'Red Deer Stag', 'g', 2, 90, 330, 'g', 'sk', 100, 80, [.07, .23, .09], '', 'Monarch of the glen. Lovely antlers, zero magic.'],
     ['grouse', 'Red Grouse', 'g', 1, 10, 150, 'f', 'sk', 30, 170, [.1, .5, .09], '', 'Explodes out of the heather when you least expect it.'],
-    ['otter', 'River Otter', 'g', 1, 20, 170, 'g', 'sk', 35, 85, [.08, .4, .1], '', 'Too charming to be a monster.'],
+    ['otter', 'River Otter', 'g', 1, 20, 170, 'g', 'sk', 35, 85, [.07, .38, .09], '', 'Too charming to be a monster.'],
     ['haggis', 'Wild Haggis', 'u', 1, 30, 125, 'g', 'sk', 270, 100, [.12, .6, .15], '', 'Legs shorter on one side for running round hills. Only ever goes clockwise.'],
-    ['redcap', 'Redcap', 'u', 2, 180, 200, 'g', 'ag', 490, 90, [.32, .26, .12], 'growl', 'A goblin of ruined castles who dyes his cap in… best not to ask.'],
+    ['redcap', 'Redcap', 'u', 2, 180, 200, 'g', 'ag', 490, 90, [.38, .28, .11], 'growl', 'A goblin of ruined castles who dyes his cap in… best not to ask.'],
     ['kelpie', 'Kelpie', 'r', 3, 450, 350, 'g', 'sk', 1750, 115, [.1, .15, .1], 'whinny', 'A black water-horse with weeds in its mane. Never accept the ride.'],
-    ['werewolf', 'Werewolf', 'r', 3, 520, 370, 'g', 'ag', 2100, 100, [.15, .15, .11], 'howl', 'Moor-stalker. Lead only makes it angry; silver makes it stay down.', { were: 1 }],
-    ['banshee', 'Banshee', 'r', 3, 350, 350, 'h', 'ca', 2300, 60, [.2, .15, .1], 'wail', 'If you hear her wail, someone is about to have a very bad day. Untouchable without fae-sight.', { spirit: 1, glow: '#cfe' }],
-    ['dullahan', 'Dullahan', 'l', 4, 1500, 460, 'g', 'ag', 10000, 130, [.3, .12, .09], 'whinny', 'The headless horseman of the old roads. Carries his head and a grudge.'],
+    ['werewolf', 'Werewolf', 'r', 3, 520, 370, 'g', 'ag', 2100, 100, [.13, .17, .1], 'howl', 'Moor-stalker. Lead only makes it angry; silver makes it stay down.', { were: 1 }],
+    ['banshee', 'Banshee', 'r', 3, 350, 350, 'h', 'ca', 2300, 60, [.23, .14, .09], 'wail', 'If you hear her wail, someone is about to have a very bad day. Untouchable without fae-sight.', { spirit: 1, glow: '#cfe' }],
+    ['dullahan', 'Dullahan', 'l', 4, 1500, 460, 'g', 'ag', 10000, 130, [.19, .09, .07], 'whinny', 'The headless horseman of the old roads. Carries his head and a grudge.'],
     ['nessie', 'Nessie, the Loch Ness Monster', 'x', 4, 3000, 560, 's', 'ca', 60000, 26, [.08, .08, .09], 'splash', 'One grainy photograph in 1934 and nothing since. She surfaces only for the call of the Conch.', { req: 'r_conch', sea: 1 }]
   ];
   Z.frost = [
-    ['snowhare', 'Snowshoe Hare', 'g', 1, 10, 110, 'g', 'sk', 25, 130, [.15, .3, .14], '', 'White on white. Good practice for your eyes.'],
+    ['snowhare', 'Snowshoe Hare', 'g', 1, 10, 110, 'g', 'sk', 25, 130, [.14, .36, .12], '', 'White on white. Good practice for your eyes.'],
     ['arcticwolf', 'Arctic Wolf', 'g', 2, 80, 250, 'g', 'ag', 90, 105, [.08, .3, .11], 'howl', 'A real wolf. The unreal one is much, much bigger.'],
-    ['reindeer', 'Reindeer', 'g', 2, 90, 320, 'g', 'sk', 80, 75, [.1, .3, .1], '', 'None of them can fly. We checked.'],
-    ['wolpertinger', 'Wolpertinger', 'u', 1, 30, 135, 'g', 'sk', 310, 125, [.12, .3, .14], 'fae', "Bavaria's finest: hare, antlers, wings and a squirrel's tail. The Jackalope's fancy cousin."],
-    ['troll', 'Mountain Troll', 'r', 4, 1200, 440, 'g', 'ag', 2700, 45, [.2, .2, .12], 'roar', 'Slow, stony and strong enough to throw your sled.'],
-    ['krampus', 'Krampus', 'r', 4, 1000, 390, 'g', 'ag', 3100, 80, [.42, .12, .1], 'growl', "He knows if you've been bad. Carries the chains to prove it."],
-    ['wendigo', 'Wendigo', 'r', 4, 950, 430, 'g', 'ag', 3300, 95, [.15, .12, .09], 'wail', 'Hunger given antlers. Do not let it get close.'],
-    ['yeti', 'Yeti', 'l', 4, 1900, 470, 'g', 'ag', 11000, 60, [.2, .12, .1], 'roar', "The abominable one. Bigfoot's cousin, dressed for the weather."],
-    ['frostwyrm', 'Frost Wyrm', 'l', 5, 2600, 560, 'g', 'ag', 14000, 55, [.08, .36, .08], 'roar', 'A dragon of living ice whose breath freezes rivers mid-wave.', { glow: '#aef' }],
+    ['reindeer', 'Reindeer', 'g', 2, 90, 320, 'g', 'sk', 80, 75, [.08, .48, .09], '', 'None of them can fly. We checked.'],
+    ['wolpertinger', 'Wolpertinger', 'u', 1, 30, 135, 'g', 'sk', 310, 125, [.13, .33, .12], 'fae', "Bavaria's finest: hare, antlers, wings and a squirrel's tail. The Jackalope's fancy cousin."],
+    ['troll', 'Mountain Troll', 'r', 4, 1200, 440, 'g', 'ag', 2700, 45, [.16, .24, .11], 'roar', 'Slow, stony and strong enough to throw your sled.'],
+    ['krampus', 'Krampus', 'r', 4, 1000, 390, 'g', 'ag', 3100, 80, [.26, .19, .1], 'growl', "He knows if you've been bad. Carries the chains to prove it."],
+    ['wendigo', 'Wendigo', 'r', 4, 950, 430, 'g', 'ag', 3300, 95, [.15, .31, .09], 'wail', 'Hunger given antlers. Do not let it get close.'],
+    ['yeti', 'Yeti', 'l', 4, 1900, 470, 'g', 'ag', 11000, 60, [.16, .12, .09], 'roar', "The abominable one. Bigfoot's cousin, dressed for the weather."],
+    ['frostwyrm', 'Frost Wyrm', 'l', 5, 2600, 560, 'g', 'ag', 14000, 55, [.1, .37, .08], 'roar', 'A dragon of living ice whose breath freezes rivers mid-wave.', { glow: '#aef' }],
     ['fenrir', 'Fenrir', 'x', 5, 4500, 560, 'g', 'ag', 70000, 85, [.1, .36, .11], 'howl', 'The wolf fated to swallow the sun. Only the thread Gleipnir has ever held him.', { req: 'r_gleipnir' }]
   ];
   Z.coast = [
@@ -149,15 +149,15 @@
   Z.ember = [
     ['vulture', 'Turkey Vulture', 'g', 1, 15, 210, 'f', 'sk', 30, 110, [.2, .5, .07], '', 'Waiting to see how your hunt turns out.'],
     ['monitor', 'Monitor Lizard', 'g', 2, 90, 270, 'g', 'ca', 80, 50, [.05, .35, .07], '', 'The closest thing to a dragon that science will admit to.'],
-    ['ram', 'Bighorn Ram', 'g', 2, 90, 240, 'g', 'ag', 85, 90, [.08, .3, .12], '', 'Head-butts first, asks questions never.'],
-    ['imp', 'Imp', 'u', 2, 120, 150, 'f', 'sk', 560, 150, [.2, .3, .1], 'fae', 'A pocket-sized devil with a pitchfork and no supervision.'],
-    ['gargoyle', 'Gargoyle', 'u', 4, 700, 310, 'f', 'ag', 720, 100, [.1, .45, .09], 'screech', 'Living stone. Small calibres just chip the paint.'],
+    ['ram', 'Bighorn Ram', 'g', 2, 90, 240, 'g', 'ag', 85, 90, [.07, .27, .1], '', 'Head-butts first, asks questions never.'],
+    ['imp', 'Imp', 'u', 2, 120, 150, 'f', 'sk', 560, 150, [.19, .32, .1], 'fae', 'A pocket-sized devil with a pitchfork and no supervision.'],
+    ['gargoyle', 'Gargoyle', 'u', 4, 700, 310, 'f', 'ag', 720, 100, [.09, .44, .09], 'screech', 'Living stone. Small calibres just chip the paint.'],
     ['salamander', 'Fire Salamander', 'r', 4, 650, 290, 'g', 'ca', 3100, 55, [.07, .45, .08], 'growl', 'Born in the forge-heart of the volcano. Its skin is still molten.', { glow: '#f83' }],
-    ['hellhound', 'Hellhound', 'r', 5, 1300, 350, 'g', 'ag', 3700, 130, [.12, .25, .1], 'howl', 'Black dog of the brimstone road. Its tracks smoulder.'],
-    ['wyvern', 'Wyvern', 'r', 5, 1500, 480, 'f', 'ag', 4300, 160, [.08, .35, .07], 'screech', "Two legs, two wings, one barbed tail. A dragon's meaner little cousin."],
-    ['cerberus', 'Cerberus', 'l', 5, 3200, 480, 'g', 'ag', 15000, 90, [.12, .4, .15], 'roar', 'Three heads, one job: nothing leaves the underworld.'],
+    ['hellhound', 'Hellhound', 'r', 5, 1300, 350, 'g', 'ag', 3700, 130, [.12, .27, .1], 'howl', 'Black dog of the brimstone road. Its tracks smoulder.'],
+    ['wyvern', 'Wyvern', 'r', 5, 1500, 480, 'f', 'ag', 4300, 160, [.1, .49, .07], 'screech', "Two legs, two wings, one barbed tail. A dragon's meaner little cousin."],
+    ['cerberus', 'Cerberus', 'l', 5, 3200, 480, 'g', 'ag', 15000, 90, [.12, .36, .11], 'roar', 'Three heads, one job: nothing leaves the underworld.'],
     ['dragon', 'Red Dragon', 'l', 6, 6000, 640, 'g', 'ag', 20000, 60, [.1, .4, .09], 'roar', 'The apex of every bestiary. Without a dragon-scale mantle, you are kindling.', { req: 'r_mantle', glow: '#f52' }],
-    ['typhon', 'Typhon, Father of Monsters', 'x', 6, 12000, 680, 'g', 'ag', 100000, 35, [.28, .15, .09], 'roar', 'Zeus needed a whole mountain to hold him down. You brought a harpoon.', { req: 'r_mantle' }]
+    ['typhon', 'Typhon, Father of Monsters', 'x', 6, 12000, 680, 'g', 'ag', 100000, 35, [.22, .23, .08], 'roar', 'Zeus needed a whole mountain to hold him down. You brought a harpoon.', { req: 'r_mantle' }]
   ];
 
   D.C = {}; D.CL = [];
