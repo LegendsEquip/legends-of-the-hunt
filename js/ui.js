@@ -10,13 +10,17 @@
   let fogR = {}, fogInit = false, fogRaf = 0, tokPos = null;
 
   /* ------------------------------------------------------------ save */
+  const newGun = id => ({ lv: D.W[id].lv, tr: {}, ot: 0, mods: {} });
   function fresh(j) {
-    const s = { v: 2, gold: 0, renown: 0, weapons: ['22'], weapon: '22', gear: [], relics: [], zones: ['pines'], best: {}, uniq: {},
+    const s = { v: 2, wv: 1, gold: 0, renown: 0, weapons: ['22'], weapon: '22', wpn: { 22: newGun('22') }, inv: { bolts: 0, parts: 0, mods: {} }, found: {},
+      gear: [], relics: [], zones: ['pines'], best: {}, uniq: {},
       hunts: {}, pityU: {}, pityR: {}, tut: 0, judge: !!j, stats: { shots: 0, hits: 0, earned: 0, hunts: 0 },
       man: {}, sites: {}, rat: j ? 99 : 3, pos: null, photos: {}, wanted: {} };
-    if (j) {
+    if (j) {                                         // the Judge's Pass: every gun at Level 10 and a stash to build something ridiculous
       s.gold = 250000; s.renown = 22000; s.weapons = D.WEAPONS.map(w => w.id); s.weapon = 'lance';
-      s.gear = D.GEAR.map(g => g.id); s.relics = D.RELICS.map(r => r.id); s.zones = D.ZONES.map(z => z.id);
+      s.gear = D.GEAR.map(g => g.id); s.zones = D.ZONES.map(z => z.id);
+      D.WEAPONS.forEach(w => (s.wpn[w.id] = { lv: D.MAXLV, tr: { p: D.MAXLV - w.lv }, ot: 0, mods: {} }));
+      s.inv = { bolts: 1500, parts: 800, mods: {} }; D.MODS.forEach(m => { s.inv.mods[m.id] = 3; s.found[m.id] = 1; });
     }
     return s;
   }
@@ -27,9 +31,21 @@
     judge = j; S = read(j ? JKEY : KEY);
     if (!S || S.v !== 2) S = fresh(j);
     S.man = S.man || {}; S.sites = S.sites || {}; S.photos = S.photos || {}; S.wanted = S.wanted || {}; if (S.rat == null) S.rat = j ? 99 : 3;
+    // saves from before the Workshop: every gun owned starts at its purchase level, and old relics become modifications
+    S.wpn = S.wpn || {}; S.inv = S.inv || { bolts: 0, parts: 0, mods: {} }; S.inv.mods = S.inv.mods || {}; S.found = S.found || {};
+    S.weapons = (S.weapons || ['22']).filter(id => D.W[id]); if (!S.weapons.length) S.weapons = ['22'];
+    S.weapons.forEach(id => { if (!S.wpn[id]) S.wpn[id] = newGun(id); });
+    if (!D.W[S.weapon] || S.weapons.indexOf(S.weapon) < 0) S.weapon = S.weapons[0];
+    (S.relics || []).forEach(r => { const m = D.OLD_RELIC[r]; if (m) { S.inv.mods[m] = (S.inv.mods[m] || 0) + 1; S.found[m] = 1; } });
+    S.relics = [];
+    if (j && !S.wv) { const f = fresh(true); S.wpn = f.wpn; S.inv = f.inv; S.found = f.found; S.weapons = f.weapons; }
+    S.wv = 1;
     Game.S = S; fogR = {}; fogInit = false; tokPos = null;
   }
-  Game.has = id => S.gear.indexOf(id) >= 0 || S.relics.indexOf(id) >= 0;
+  Game.has = id => S.gear.indexOf(id) >= 0;
+  Game.wstats = id => D.wstats(D.W[id], S.wpn[id]);
+  Game.addRes = function (k, n) { S.inv[k] = (S.inv[k] || 0) + n; Game.save(); };
+  Game.giveMod = function (id) { S.inv.mods[id] = (S.inv.mods[id] || 0) + 1; S.found[id] = 1; Game.save(); };
   Game.knows = id => !!(S.man[id] || S.best[id]);          // field-manual page read, or one already bagged
   Game.ownsWeapon = id => S.weapons.indexOf(id) >= 0;
   Game.rank = function (r) {
@@ -64,7 +80,6 @@
   const stars = n => '<i>' + '★★★'.slice(0, n) + '</i>' + '☆☆☆'.slice(0, 3 - n);
   const photoCount = () => D.CL.filter(c => S.photos[c.id]).length;
   function paintPrints(root) { root.querySelectorAll('canvas[data-print]').forEach(cv => { const p = S.photos[cv.dataset.print]; if (p) Hunt.photo(cv, p.r); }); }
-  Game.giveRelic = function (id) { if (S.relics.indexOf(id) < 0) S.relics.push(id); Game.save(); };
   const counts = () => {
     let m = 0, g = 0, u = 0;
     D.CL.forEach(c => { if (S.best[c.id]) { if (c.rar === 'g') g++; else m++; if (c.rar === 'x') u++; } });
@@ -106,6 +121,7 @@
       '<div class="pill gold"><span class="coin"></span>' + fmt(S.gold) + '</div>' +
       '<button class="btn sm' + (screen === 'map' ? ' act' : '') + '" data-go="map">World Map</button>' +
       '<button class="btn sm' + (screen === 'lodge' ? ' act' : '') + '" data-go="lodge">Trophy Lodge</button>' +
+      '<button class="btn sm' + (screen === 'work' ? ' act' : '') + '" data-go="work">Workshop</button>' +
       '<button class="btn sm' + (screen === 'armory' ? ' act' : '') + '" data-go="armory">Armory</button>' +
       '<button class="btn sm ghost" data-go="title" title="Back to title">⌂</button></div>';
   }
@@ -114,6 +130,7 @@
     if (name === 'map') { show('map'); renderMap(); }
     else if (name === 'lodge') { show('lodge'); renderLodge(); }
     else if (name === 'armory') { show('armory'); renderArmory(); }
+    else if (name === 'work') { show('work'); renderWorkshop(); }
     else { show('title'); renderTitle(); }
   }
   Game.go = go;
@@ -135,10 +152,12 @@
       '<div><b>Camera</b><span>Press V to raise your camera, wheel to zoom, click for the shutter. Every species you photograph goes in your Lodge album and pays gold. A trophy photographed before the shot is worth 25% more, and a one-of-a-kind can only ever be photographed alive.</span></div>' +
       '<div><b>Kill shot</b><span>Every creature has <u>one kill spot</u>, usually the head, sometimes the heart or stranger. Hit it and the animal drops on the spot for a bonus. Anything else only wounds it, and wounded animals run or charge. <u>One-of-a-kind creatures</u> are harder: their kill spot is much smaller, and no other hit does anything at all.</span></div>' +
       '<div><b>Field Manual</b><span>Explore the World Map. Search the cabins, ruins and standing stones for manual pages. Once you hold a creature’s page, its kill spot is ringed in red in your scope.</span></div>' +
-      '<div><b>Wanted posters</b><span>Every site you search has a Wanted poster for one creature of that land. Photograph it, travel back to the site and hand in the print for gold, renown and a ration.</span></div>' +
+      '<div><b>Wanted posters</b><span>Every site you search has a Wanted poster for one creature of that land. Photograph it, travel back to the site and hand in the print for gold, renown, a ration and a relic.</span></div>' +
       '<div><b>Know your quarry</b><span><i style="color:#b9b29c">Common game</i> pays a little gold but earns <u>no</u> Mythic Renown. <i style="color:#5fd08a">Uncommon</i>, <i style="color:#55aaff">Rare</i> and <i style="color:#c98bff">Legendary</i> creatures build your renown and unlock new lands.</span></div>' +
       '<div><b>One of a Kind</b><span>Each land hides a single <i style="color:#ffcf40">one-of-a-kind</i> legend. There is only one in the whole world — bag it for the richest bounty in the land and a golden plaque in your Lodge.</span></div>' +
-      '<div><b>Upgrade</b><span>Tougher hides need heavier weapons from the Armory. Relics that glint on the ground unlock the creatures nothing else can touch.</span></div>' +
+      '<div><b>Levels</b><span>Every creature has a level from <u>1 to 10</u>, and your gun must be at least that level to hurt it. A Level 10 creature needs a Level 10 gun.</span></div>' +
+      '<div><b>Workshop</b><span>Two creatures in every land carry <u>bolts</u> and <u>electric parts</u> (marked on the map). Spend them in the Workshop to raise your gun a level and pick a bonus. New guns are bought with gold in the Armory and upgraded the same way.</span></div>' +
+      '<div><b>Relics</b><span>Weapon modifications: flame throwers, fireball rounds, lightning stingers, full auto, nuclear reactors and more. Find them glinting in the grass, take them from creatures and one-of-a-kinds, or earn them with Wanted photos. <u>They stack without limit</u>: fit three Nuclear Reactors and you get three times the boost.</span></div>' +
       '<div><b>Careful</b><span>Aggressive beasts charge when provoked. Drop them before they reach you or lose precious daylight.</span></div>' +
       '</div><div class="m-btns"><button class="btn gold" data-close>Got it</button></div>', 'narrow');
   }
@@ -190,7 +209,8 @@
     const need = (c.rar === 'g' || c.rar === 'x') ? 1 : 2;
     const gold = Math.round(Math.max(50 * z.n * (k + 1), c.gold * WANT_MULT[c.rar]) / 5) * 5;
     const ren = c.rar === 'x' ? 1500 : Math.round(D.RAR[c.rar].renown * 1.5 / 5) * 5;
-    return { c, z, k, key, name: SITES[zid][k][0], need, gold, bonus: Math.round(gold * 0.5 / 5) * 5, ren, paid, ph, ready: !paid && !!ph && ph.s >= need };
+    const mod = (paid && paid.mod) || z.mods[k % z.mods.length];
+    return { c, z, k, key, name: SITES[zid][k][0], need, gold, bonus: Math.round(gold * 0.5 / 5) * 5, ren, mod, paid, ph, ready: !paid && !!ph && ph.s >= need };
   }
   Game.wantedIn = zid => [0, 1, 2, 3].filter(k => siteDone(zid, k) && !S.wanted[zid + ':' + k]).map(k => wantedInfo(zid, k));
   Game.wanted = function (id) {                       // the unpaid poster that asks for this species, if there is one
@@ -202,7 +222,7 @@
   function poster(w, paidNow) {
     const c = w.c, R = D.RAR[c.rar], ph = w.ph;
     let status;
-    if (w.paid) status = '<div class="w-st ok">Reward paid' + (paidNow ? ': +' + fmt(paidNow.gold) + ' gold' + (paidNow.ren ? ', +' + fmt(paidNow.ren) + ' renown' : '') + (judge ? '' : ', +1 ration') : '') + '. Your print is pinned up in its place.</div>';
+    if (w.paid) status = '<div class="w-st ok">Reward paid' + (paidNow ? ': +' + fmt(paidNow.gold) + ' gold' + (paidNow.ren ? ', +' + fmt(paidNow.ren) + ' renown' : '') + (judge ? '' : ', +1 ration') + ' and the ' + D.M[w.mod].name + ' relic, waiting in your Workshop' : '') + '. Your print is pinned up in its place.</div>';
     else if (w.ready) status = '<div class="w-st ok">Your photograph will do' + (ph.s >= 3 ? ', and a ★★★ print earns the bonus.' : '. A ★★★ print would pay ' + fmt(w.bonus) + ' gold more.') + '</div>' +
       '<button class="btn gold" data-claim="' + w.key + '">Hand in the photograph</button>';
     else if (ph) status = '<div class="w-st">Your print is ' + stars(ph.s) + '. The poster asks for ' + stars(w.need) + ' or better: get closer and fill the frame.</div>';
@@ -211,22 +231,23 @@
       (ph ? '<canvas data-print="' + c.id + '" width="360" height="240"></canvas>' : '<img src="assets/c/' + c.id + '.webp" alt="">') + (w.paid ? '<span class="w-stamp">Paid</span>' : '') + '</div>' +
       '<div class="w-txt"><div class="w-h">Wanted <em>on film</em></div><div class="w-name">' + c.name + '</div>' +
       '<div class="w-req">' + (w.need > 1 ? 'A clear photograph, ' + stars(w.need) + ' or better' : c.rar === 'x' ? 'Any photograph, taken alive' : 'Any photograph') + ' · ' + R.name + '</div>' +
-      '<div class="w-rew"><b>Reward</b> ' + fmt(w.gold) + ' gold' + (w.ren ? ' · ' + fmt(w.ren) + ' renown' : '') + ' · 1 ration<small>+' + fmt(w.bonus) + ' gold for a ★★★ print</small></div>' + status + '</div></div>';
+      '<div class="w-rew"><b>Reward</b> ' + fmt(w.gold) + ' gold' + (w.ren ? ' · ' + fmt(w.ren) + ' renown' : '') + ' · 1 ration<span class="w-mod">' + D.modIcon(w.mod, 26) + '<span>Relic: <b>' + D.M[w.mod].name + '</b> — ' + D.M[w.mod].short + '</span></span><small>+' + fmt(w.bonus) + ' gold for a ★★★ print</small></div>' + status + '</div></div>';
   }
   function claimWanted(zid, k) {
     if (!siteDone(zid, k)) return;
     const w = wantedInfo(zid, k); if (!w.ready) return;
     const gold = w.gold + (w.ph.s >= 3 ? w.bonus : 0);
-    S.wanted[w.key] = { id: w.c.id, t: Date.now(), gold, ren: w.ren, s: w.ph.s };
+    S.wanted[w.key] = { id: w.c.id, t: Date.now(), gold, ren: w.ren, s: w.ph.s, mod: w.mod };
     S.gold += gold; S.renown += w.ren; S.stats.earned += gold; if (!judge) S.rat++;
+    S.inv.mods[w.mod] = (S.inv.mods[w.mod] || 0) + 1; S.found[w.mod] = 1; setTimeout(() => Snd.play('relic', { vol: 0.8 }), 450);
     Game.save(); Snd.play('coin', { vol: 0.9 }); Snd.play('page', { vol: 0.7, delay: 0.2 }); if (w.ren) Snd.play('fanfare_rare', { vol: 0.5, rate: 1.12, delay: 0.3 });
     renderMap(); siteModal(zid, k, 0, { gold, ren: w.ren });
   }
   function reqLine(c) {
-    const b = ['Tier ' + c.tier + ' hide · ' + D.WEAPONS[c.tier - 1].name + ' or heavier'];
-    if (c.spirit) b.push('Spirit · needs the Fae-Sight Monocle or the Aether Lance');
-    if (c.were) b.push('Silver only');
-    if (c.req) b.push('Appears only if you carry ' + D.R[c.req].name);
+    const b = ['Level ' + c.lv + ' · needs a Level ' + c.lv + ' gun'];
+    if (c.spirit) b.push('Spirit · needs Magic Bullets or the Aether Lance');
+    if (c.were) b.push('Were-beast · needs silver: a Silver-Coated Barrel or the Silverthorn Crossbow');
+    if (c.drop) b.push('Carries ' + (c.drop === 'bolts' ? 'bolts' : 'electric parts') + ' for the Workshop');
     return b.join('<br>');
   }
   function manPage(c, fresh) {                     // one page of the manual, with the kill spot ringed
@@ -347,22 +368,21 @@
     renderZonePanel();
   }
   function chip(c) {
-    const known = !!S.best[c.id], R = D.RAR[c.rar], lock = c.req && !Game.has(c.req), pg = Game.knows(c.id);
-    return '<div class="chip r-' + c.rar + (known ? ' known' : '') + '" title="' + esc(known || S.man[c.id] ? c.name + ' — ' + R.name + (known ? '' : ' (not yet bagged)') : '??? — ' + R.name + (lock ? ' (requires ' + D.R[c.req].name + ')' : '')) + '" data-cr="' + c.id + '">' +
-      '<img src="assets/c/' + c.id + '.webp" alt="" loading="lazy">' + (lock && !known ? '<i class="lock"></i>' : '') + (c.rar === 'x' ? '<b>★</b>' : '') + (pg ? '<u class="pg" title="Kill spot known"></u>' : '') + '</div>';
+    const known = !!S.best[c.id], R = D.RAR[c.rar], pg = Game.knows(c.id), hot = c.lv > Game.wstats(S.weapon).lv;
+    return '<div class="chip r-' + c.rar + (known ? ' known' : '') + '" title="' + esc((known || S.man[c.id] ? c.name + ' — ' + R.name + (known ? '' : ' (not yet bagged)') : '??? — ' + R.name) + ' · Level ' + c.lv + (c.drop ? ' · carries ' + (c.drop === 'bolts' ? 'bolts' : 'electric parts') : '')) + '" data-cr="' + c.id + '">' +
+      '<img src="assets/c/' + c.id + '.webp" alt="" loading="lazy">' + (c.rar === 'x' ? '<b>★</b>' : '') + (pg ? '<u class="pg" title="Kill spot known"></u>' : '') +
+      '<s class="lvb' + (hot ? ' hot' : '') + '">' + c.lv + '</s>' + (c.drop ? '<em class="drp">' + D.modIcon(c.drop, 15) + '</em>' : '') + '</div>';
   }
   function renderZonePanel() {
     const z = D.ZONES.find(q => q.id === curZone), stt = zoneState(z), p = $('zone-panel');
     if (stt === 'open') Hunt.preload(z.id);
     const found = z.list.filter(c => S.best[c.id]).length;
-    const maxTier = Math.max.apply(null, z.list.map(c => c.tier)), w = D.W[S.weapon];
+    const maxLv = Math.max.apply(null, z.list.map(c => c.lv)), w = Game.wstats(S.weapon);
     const u = z.unique; let ul = '';
     if (u) {
       if (S.uniq[u.id]) ul = '<div class="uq got"><b>★ One of a Kind</b>' + u.name + ' — taken. It hangs in your Hall of Legends.</div>';
-      else if (u.req && !Game.has(u.req)) ul = '<div class="uq"><b>★ One of a Kind</b>Something unique dwells here, but it will not show itself until you carry <u>' + D.R[u.req].name + '</u>' + (D.R[u.req].zone === z.id ? ' — a relic hidden in this very land.' : ' (found in ' + D.ZONES.find(q => q.id === D.R[u.req].zone).name + ').') + '</div>';
-      else ul = '<div class="uq live"><b>★ One of a Kind</b>' + (S.best[u.id] ? u.name : 'A creature that exists only once') + ' roams here. Bounty: <span class="g">' + fmt(u.gold) + ' gold</span>, a quarter more with a photograph first. It falls only to a hit on its small kill spot. Every hunt raises the odds of a sighting.</div>';
+      else ul = '<div class="uq live"><b>★ One of a Kind · Level ' + u.lv + '</b>' + (S.best[u.id] ? u.name : 'A creature that exists only once') + ' roams here. Bounty: <span class="g">' + fmt(u.gold) + ' gold</span>, a quarter more with a photograph first, and two relics from its hoard. It falls only to a hit on its small kill spot, from a Level ' + u.lv + ' gun. Every hunt raises the odds of a sighting.</div>';
     }
-    const rel = D.R[z.relic], hasRel = Game.has(z.relic);
     let sl = '';
     if (stt === 'open') {
       const pages = z.list.filter(c => Game.knows(c.id)).length; let nx = -1, dn = 0;
@@ -379,7 +399,7 @@
     }
     let act = '';
     if (stt === 'open') act = '<button class="btn gold big wide" id="b-hunt">Begin Hunt</button>' +
-      (z.list.filter(c => c.rar !== 'g' && c.tier > w.tier).length > z.list.filter(c => c.rar !== 'g').length / 2 ? '<div class="warnline">Your ' + w.name + ' (Tier ' + w.tier + ') is light for this country — most hides here will turn it. Tier ' + maxTier + ' is the heaviest. Visit the Armory.</div>' : '');
+      (z.list.filter(c => c.rar !== 'g' && c.lv > w.lv).length > z.list.filter(c => c.rar !== 'g').length / 2 ? '<div class="warnline">Your ' + w.name + ' is Level ' + w.lv + ': most creatures here are tougher, up to Level ' + maxLv + '. Raise it in the <button class="lnk" data-go="work">Workshop</button>.</div>' : '');
     else if (stt === 'ready') act = '<button class="btn gold big wide" id="b-license"' + (S.gold < z.fee ? ' disabled' : '') + '>Buy Hunting License — ' + fmt(z.fee) + ' gold</button>' + (S.gold < z.fee ? '<div class="warnline">You need ' + fmt(z.fee - S.gold) + ' more gold.</div>' : '');
     else act = '<button class="btn big wide" disabled>Locked</button><div class="warnline">Requires ' + fmt(z.need) + ' Mythic Renown (you have ' + fmt(S.renown) + ') and a ' + fmt(z.fee) + ' gold license. Only mythical creatures earn renown.</div>';
     p.innerHTML = '<div class="zp-img" style="background-image:url(assets/bg/' + z.id + '_s.jpg)"><div><small>Hunting ground ' + z.n + ' of 9</small><h2>' + z.name + '</h2><i>' + z.sub + '</i></div></div>' +
@@ -388,8 +408,14 @@
       '<div class="chips">' + z.list.map(chip).join('') + '</div>' +
       '<div class="legend"><i class="r-g"></i>Game <i class="r-u"></i>Uncommon <i class="r-r"></i>Rare <i class="r-l"></i>Legendary <i class="r-x"></i>One of a kind</div>' +
       sl + wl + ul +
-      '<div class="relicline' + (hasRel ? ' got' : '') + '"><img src="assets/i/' + z.relic + '.webp" alt=""><div><b>' + (hasRel ? rel.name : 'Hidden relic') + '</b>' + (hasRel ? rel.desc : 'A relic lies somewhere in this land. Watch the ground for a glint while you hunt.') + '</div></div>' +
+      lootLine(z) +
       '</div><div class="zp-act">' + act + '</div>';
+  }
+  function lootLine(z) {                           // what this land gives the Workshop
+    const sv = z.list.filter(c => c.drop), nm = c => Game.knows(c.id) ? 'the ' + c.name : 'an unknown Level ' + c.lv + ' creature';
+    return '<div class="lootline"><div class="ll-r">' + sv.map(c => '<span>' + D.modIcon(c.drop, 22) + '<b>' + (c.drop === 'bolts' ? 'Bolts' : 'Electric parts') + '</b> from ' + nm(c) + '</span>').join('') + '</div>' +
+      '<div class="ll-m"><b>Relics found here</b>' + z.mods.map(id => '<span title="' + esc(D.M[id].name + ' — ' + D.M[id].short) + '">' + D.modIcon(id, 24, S.found[id] ? null : '?') + (S.found[id] ? D.M[id].name : 'Undiscovered') + '</span>').join('') +
+      '<small>Watch the ground for a glint, and check what the salvage creatures and the one-of-a-kind carry.</small></div></div>';
   }
   function startHunt() {
     Snd.init(); Snd.play('page', { vol: 0.8 });
@@ -413,7 +439,7 @@
     S.hunts[z.id] = (S.hunts[z.id] || 0) + 1; S.stats.hunts++; S.stats.shots += res.shots; S.stats.hits += res.hits;
     const u = z.unique;
     if (u && !S.uniq[u.id]) S.pityU[z.id] = res.uniqueSeen ? 1 : (S.pityU[z.id] || 0) + 1;
-    if (!Game.has(z.relic)) S.pityR[z.id] = (S.pityR[z.id] || 0) + 1;
+    S.pityR[z.id] = res.glint ? 0 : (S.pityR[z.id] || 0) + 1;
     const gotRat = !judge && S.rat < 9; if (gotRat) S.rat++;
     const before = Game.rank(S.renown - res.ren), after = Game.rank();
     Game.save();
@@ -441,7 +467,11 @@
     if (!cards) cards = '<div class="empty">You came back empty-handed. The creatures of ' + z.name + ' live to be rumoured another day.</div>';
     let notes = '';
     if (after.i > before.i) { notes += '<div class="note rankup"><b>Promoted!</b> You are now a <u>' + after.name + '</u>.</div>'; setTimeout(() => Snd.play('unlock', { vol: 0.9 }), 500); }
-    if (res.relic) notes += '<div class="note relic"><img src="assets/i/' + res.relic + '.webp" alt=""><div><b>Relic found — ' + D.R[res.relic].name + '</b>' + D.R[res.relic].desc + '</div></div>';
+    const L = res.loot || { bolts: 0, parts: 0, mods: [] };
+    if (L.bolts || L.parts) notes += '<div class="note salv">' + (L.bolts ? D.modIcon('bolts', 30) + '<b>+' + L.bolts + ' bolts</b>' : '') + (L.parts ? D.modIcon('parts', 30) + '<b>+' + L.parts + ' electric parts</b>' : '') +
+      '<span>Salvage for the Workshop. You now hold ' + fmt(S.inv.bolts) + ' bolts and ' + fmt(S.inv.parts) + ' electric parts.</span></div>';
+    const mc = {}; L.mods.forEach(id => (mc[id] = (mc[id] || 0) + 1));
+    Object.keys(mc).forEach(id => { const m = D.M[id]; notes += '<div class="note relic">' + D.modIcon(id, 46, mc[id] > 1 ? '×' + mc[id] : null) + '<div><b>Relic found — ' + m.name + '</b>' + m.desc + ' <i>' + m.each + '.</i> Fit it on any gun in the Workshop.</div></div>'; });
     const wseen = {};
     (res.pics || []).forEach(p => {
       if (wseen[p.id]) return; wseen[p.id] = 1;
@@ -457,7 +487,9 @@
     const wounded = res.hits - res.bag.length;
     if (wounded >= 3 && wounded > res.bag.length) notes += '<div class="note warn"><b>' + wounded + ' wounded, ' + res.bag.length + ' bagged.</b> Body shots only wound. Find the Field Manual pages for this land and aim for the red ring.</div>';
     const nextW = D.WEAPONS.find(w2 => !Game.ownsWeapon(w2.id));
-    if (nextW && S.gold >= nextW.cost) notes += '<div class="note good"><b>Armory:</b> you can afford the <u>' + nextW.name + '</u>.</div>';
+    if (nextW && S.gold >= nextW.cost) notes += '<div class="note good"><b>Armory:</b> you can afford the <u>' + nextW.name + '</u>. It arrives at Level ' + nextW.lv + '.</div>';
+    const gw = S.wpn[S.weapon], uc = D.upCost(gw.lv >= D.MAXLV ? D.MAXLV + (gw.ot || 0) : gw.lv);
+    if (S.inv.bolts >= uc.bolts && S.inv.parts >= uc.parts) notes += '<div class="note good"><b>Workshop:</b> you have the salvage to ' + (gw.lv >= D.MAXLV ? 'Mastercraft-tune' : 'raise') + ' your <u>' + D.W[S.weapon].name + '</u>' + (gw.lv >= D.MAXLV ? '' : ' to Level ' + (gw.lv + 1)) + '.</div>';
     const acc = res.shots ? Math.round(res.hits / res.shots * 100) : 0;
     modal('<div class="res-head"><small>Back at camp</small><h2>' + z.name + '</h2></div>' +
       '<div class="res-tot"><div><span class="coin"></span><b>' + fmt(res.gold) + '</b><small>gold earned</small></div>' +
@@ -467,7 +499,7 @@
       (pics.length ? '<div><b>' + pics.length + '</b><small>species<br>photographed</small></div>' : '') +
       '<div><b>' + acc + '%</b><small>accuracy</small></div></div>' +
       notes + (pics.length ? '<div class="res-sub">Photographs</div><div class="res-pics">' + pcards + '</div><div class="res-sub">Trophies</div>' : '') + '<div class="res-cards">' + cards + '</div>' +
-      '<div class="m-btns"><button class="btn gold" id="b-again">Hunt Again</button><button class="btn" data-close>World Map</button><button class="btn" data-go="lodge">Trophy Lodge</button><button class="btn" data-go="armory">Armory</button></div>', 'wide');
+      '<div class="m-btns"><button class="btn gold" id="b-again">Hunt Again</button><button class="btn" data-close>World Map</button><button class="btn" data-go="lodge">Trophy Lodge</button><button class="btn" data-go="work">Workshop</button><button class="btn" data-go="armory">Armory</button></div>', 'wide');
     document.querySelectorAll('#modal-box canvas[data-pic]').forEach(cv => Hunt.photo(cv, pics[+cv.dataset.pic].r));
     Snd.play('page', { vol: 0.7 });
   };
@@ -549,30 +581,32 @@
     if (!b) {
       modal('<div class="cc unknown"><div class="cc-img wood"><img src="assets/c/' + id + '.webp" alt=""></div><div class="cc-txt"><small style="color:' + R.color + '">' + R.name + '</small><h2>' + (pg ? c.name : '? ? ?') + '</h2>' +
         '<p>' + (pg ? 'You have read about it, but never brought one home. It lives in <b>' + z.name + '</b>.' : 'An undiscovered species of <b>' + z.name + '</b>. Bring one home to learn its name.') + '</p>' + mk +
-        '<ul><li>Hide: <b>Tier ' + c.tier + '</b> — needs the ' + D.WEAPONS[c.tier - 1].name + ' or better</li>' +
-        (c.req ? '<li>Will not appear without <b>' + D.R[c.req].name + '</b></li>' : '') + (c.spirit ? '<li>A spirit — ordinary rounds pass through</li>' : '') + (c.were ? '<li>Regenerates from anything but silver</li>' : '') + '</ul>' +
+        '<ul><li><b>Level ' + c.lv + '</b> of 10 — needs a Level ' + c.lv + ' gun</li>' +
+        (c.spirit ? '<li>A spirit — ordinary rounds pass through. Magic Bullets or the Aether Lance</li>' : '') + (c.were ? '<li>Regenerates from anything but silver</li>' : '') +
+        (c.drop ? '<li>Carries <b>' + (c.drop === 'bolts' ? 'bolts' : 'electric parts') + '</b> for the Workshop, sometimes a relic</li>' : '') + '</ul>' +
         '<div class="m-btns">' + (S.photos[id] ? '<button class="btn" data-ph="' + id + '">Photograph</button>' : '') + '<button class="btn gold" data-close>Close</button></div></div></div>', 'card');
       return;
     }
     modal('<div class="cc r-' + c.rar + '"><div class="cc-img wood"><img src="assets/c/' + id + '.webp" alt=""></div><div class="cc-txt"><small style="color:' + R.color + '">' + R.name + ' · ' + z.name + '</small><h2>' + c.name + '</h2>' +
       '<p class="lore">“' + c.lore + '”</p>' +
-      '<div class="cc-stats"><div><b>' + (c.rar === 'x' ? '1 of 1' : '×' + b.k) + '</b><small>taken</small></div><div><b>' + b.s + '</b><small>best trophy score</small></div><div><b>' + fmt(c.gold) + '</b><small>base bounty</small></div><div><b>Tier ' + c.tier + '</b><small>hide</small></div></div>' +
+      '<div class="cc-stats"><div><b>' + (c.rar === 'x' ? '1 of 1' : '×' + b.k) + '</b><small>taken</small></div><div><b>' + b.s + '</b><small>best trophy score</small></div><div><b>' + fmt(c.gold) + '</b><small>base bounty</small></div><div><b>Level ' + c.lv + '</b><small>of 10</small></div></div>' +
+      (c.drop ? '<p class="fine">Carries <b>' + (c.drop === 'bolts' ? 'bolts' : 'electric parts') + '</b> for the Workshop, and now and then a relic.</p>' : '') +
       mk + (c.rar === 'g' ? '<p class="fine">Common game. Good eating, but it does not count toward Mythic Renown.</p>' : c.rar === 'x' ? '<p class="fine gold">One of a kind. There will never be another.</p>' : '<p class="fine">Earns ' + R.renown + ' Mythic Renown per trophy.</p>') +
       '<div class="m-btns">' + (S.photos[id] ? '<button class="btn" data-ph="' + id + '">Photograph</button>' : '') + '<button class="btn gold" data-close>Close</button></div></div></div>', 'card');
   }
 
-  /* ------------------------------------------------------------ armory */
+  /* ------------------------------------------------------------ armory: guns and gear for gold */
   function bar(v) { return '<span class="sb"><i style="width:' + Math.round(Math.max(0.06, Math.min(1, v)) * 100) + '%"></i></span>'; }
   function renderArmory() {
     topbar('topbar-armory', 'Armory');
     $('arm-weapons').innerHTML = D.WEAPONS.map(w => {
-      const own = Game.ownsWeapon(w.id), eq = S.weapon === w.id, can = S.gold >= w.cost;
-      const tgt = D.CL.filter(c => c.tier === w.tier && c.rar !== 'g').slice(0, 4).map(c => S.best[c.id] ? c.name : '???').join(', ');
-      return '<div class="wcard' + (eq ? ' eq' : '') + (own ? ' own' : '') + '"><div class="wimg" style="background-image:url(assets/w/' + w.id + '.jpg)"><span class="tier">Tier ' + w.tier + '</span>' + (w.silver ? '<span class="trait">Silver bolts</span>' : '') + (w.arcane ? '<span class="trait arc">Arcane</span>' : '') + '</div>' +
+      const own = Game.ownsWeapon(w.id), eq = S.weapon === w.id, can = S.gold >= w.cost, st = own ? Game.wstats(w.id) : null;
+      const tgt = D.CL.filter(c => c.lv === w.lv && c.rar !== 'g').slice(0, 4).map(c => S.best[c.id] ? c.name : '???').join(', ');
+      return '<div class="wcard' + (eq ? ' eq' : '') + (own ? ' own' : '') + '"><div class="wimg" style="background-image:url(assets/w/' + w.id + '.jpg)"><span class="tier">' + (own ? 'Level ' + st.lv + (st.ot ? ' ★' + st.ot : '') : 'Arrives at Level ' + w.lv) + '</span>' + (w.silver ? '<span class="trait">Silver bolts</span>' : '') + (w.arcane ? '<span class="trait arc">Arcane</span>' : '') + '</div>' +
         '<div class="winfo"><h3>' + w.name + '</h3><p>' + w.desc + '</p>' +
         '<div class="stats"><label>Power</label>' + bar(Math.log(w.dmg / 30) / Math.log(60)) + '<label>Stealth</label>' + bar(1 - w.noise / 1.6) + '<label>Magazine</label>' + bar(w.mag / 5) + '<label>Optics</label>' + bar(w.zoom / 3.1) + '</div>' +
-        '<div class="pierce">Pierces hides up to Tier ' + w.tier + (tgt ? ' <i>· e.g. ' + tgt + '</i>' : '') + '</div>' +
-        '<div class="wact">' + (eq ? '<button class="btn sm act" disabled>Equipped</button>' : own ? '<button class="btn sm gold" data-equip="' + w.id + '">Equip</button>' :
+        '<div class="pierce">' + (own ? 'Yours, at Level ' + st.lv + (st.nmods ? ' with ' + st.nmods + ' relic' + (st.nmods > 1 ? 's' : '') + ' fitted' : '') + '. Hunts creatures up to Level ' + st.lv + '.' : 'Hunts creatures up to Level ' + w.lv + (tgt ? ' <i>· e.g. ' + tgt + '</i>' : '') + ', and upgrades to Level 10 in the Workshop.') + '</div>' +
+        '<div class="wact">' + (own ? '<button class="btn sm" data-wsgo="' + w.id + '">Workshop</button>' + (eq ? '<button class="btn sm act" disabled>Equipped</button>' : '<button class="btn sm gold" data-equip="' + w.id + '">Equip</button>') :
           '<button class="btn sm gold" data-buyw="' + w.id + '"' + (can ? '' : ' disabled') + '>Buy · ' + fmt(w.cost) + ' gold</button>') + '</div></div></div>';
     }).join('');
     $('arm-gear').innerHTML = D.GEAR.map(g => {
@@ -580,19 +614,96 @@
       return '<div class="gcard' + (own ? ' own' : '') + '"><img src="assets/i/' + g.id + '.webp" alt=""><div><b>' + g.name + '</b><p>' + g.desc + '</p>' +
         (own ? '<span class="owned">Owned</span>' : '<button class="btn sm gold" data-buyg="' + g.id + '"' + (can ? '' : ' disabled') + '>' + fmt(g.cost) + ' gold</button>') + '</div></div>';
     }).join('');
-    $('arm-relics').innerHTML = D.RELICS.map(r => {
-      const own = Game.has(r.id), z = D.ZONES.find(q => q.id === r.zone);
-      return '<div class="gcard relic' + (own ? ' own' : ' missing') + '"><img src="assets/i/' + r.id + '.webp" alt=""><div><b>' + (own ? r.name : 'Undiscovered relic') + '</b><p>' + (own ? r.desc : 'Hidden somewhere in ' + z.name + '. Watch for a glint on the ground while hunting there.') + '</p>' + (own ? '<span class="owned">Found</span>' : '') + '</div></div>';
-    }).join('');
+    const held = D.MODS.filter(m => S.found[m.id]);
+    $('arm-relics').innerHTML = '<div class="arm-stash">' + resPill('bolts') + resPill('parts') + '</div>' +
+      (held.length ? '<div class="arm-mods">' + held.map(m => '<span title="' + esc(m.name + ' — ' + m.short) + '">' + D.modIcon(m.id, 34, (S.inv.mods[m.id] || 0) + fitted(m.id)) + '</span>').join('') + '</div>' : '<p class="fine">No relics yet. They glint in the grass, ride on certain creatures, and pay for Wanted photographs.</p>') +
+      '<button class="btn gold wide" data-go="work">Open the Workshop</button>';
   }
   function buyWeapon(id) {
     const w = D.W[id]; if (Game.ownsWeapon(id) || S.gold < w.cost) return;
-    S.gold -= w.cost; S.weapons.push(id); S.weapon = id; Game.save();
-    Snd.play('coin'); Snd.play('reload', { vol: 0.7, delay: 0.25 }); toast(w.name + ' purchased and equipped', 'good'); renderArmory();
+    S.gold -= w.cost; S.weapons.push(id); S.wpn[id] = S.wpn[id] || newGun(id); S.weapon = id; Game.save();
+    Snd.play('coin'); Snd.play('reload', { vol: 0.7, delay: 0.25 }); toast(w.name + ' purchased and equipped — Level ' + w.lv, 'good'); renderArmory();
   }
   function buyGear(id) {
     const g = D.G[id]; if (Game.has(id) || S.gold < g.cost) return;
-    S.gold -= g.cost; S.gear.push(id); Game.save(); Snd.play('coin'); toast(g.name + ' added to your kit', 'good'); renderArmory();
+    S.gear.push(id); S.gold -= g.cost; Game.save(); Snd.play('coin'); toast(g.name + ' added to your kit', 'good'); renderArmory();
+  }
+
+  /* ------------------------------------------------------------ workshop: levels from salvage, relics without limit */
+  let wsSel = null;
+  const fitted = id => S.weapons.reduce((a, w) => a + ((S.wpn[w] && S.wpn[w].mods[id]) || 0), 0);
+  const resPill = k => '<span class="rpill">' + D.modIcon(k, 24) + '<b>' + fmt(S.inv[k] || 0) + '</b> ' + D.RES[k].name + '</span>';
+  const lvName = st => 'Level ' + st.lv + (st.ot ? ' ★' + st.ot : '');
+  function modRow(mods, px) { return Object.keys(mods).filter(k => mods[k] > 0).map(k => D.modIcon(k, px, mods[k] > 1 ? mods[k] : null)).join(''); }
+  function wsStat(label, val, frac, sub) {
+    return '<div class="ws-st"><label>' + label + '</label>' + bar(frac) + '<b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  }
+  function renderWorkshop() {
+    topbar('topbar-work', 'Workshop');
+    if (!wsSel || !Game.ownsWeapon(wsSel)) wsSel = S.weapon;
+    const w = D.W[wsSel], ws = S.wpn[wsSel], st = Game.wstats(wsSel), base = D.wstats(w, null);
+    // the rack of guns
+    $('ws-list').innerHTML = '<div class="ws-res">' + resPill('bolts') + resPill('parts') + '</div><h3>Your guns</h3>' +
+      D.WEAPONS.filter(q => Game.ownsWeapon(q.id)).map(q => {
+        const s2 = Game.wstats(q.id);
+        return '<button class="ws-gun' + (q.id === wsSel ? ' sel' : '') + '" data-wsel="' + q.id + '"><span class="wg-img" style="background-image:url(assets/w/' + q.id + '.jpg)"></span>' +
+          '<span class="wg-t"><b>' + q.name + '</b><small>' + lvName(s2) + (q.id === S.weapon ? ' · <em>equipped</em>' : '') + '</small><span class="wg-m">' + modRow(s2.mods, 17) + '</span></span><span class="wg-lv">' + s2.lv + '</span></button>';
+      }).join('') +
+      (D.WEAPONS.some(q => !Game.ownsWeapon(q.id)) ? '<p class="fine">More guns are sold for gold in the <button class="lnk" data-go="armory">Armory</button>. Each arrives at its own level and can be raised to 10.</p>' : '');
+    // the gun on the bench
+    let pips = ''; for (let i = 1; i <= D.MAXLV; i++) pips += '<i class="' + (i <= st.lv ? (i <= w.lv ? 'on base' : 'on') : '') + '"></i>';
+    const rpm = Math.round(60 / Math.max(st.cyc, 0.045)), dps = st.dmg * 0.6;
+    const traits = [];
+    if (st.silver) traits.push(['Silver', '#cfd8e3']); if (st.arcane) traits.push(['Harms spirits', '#b36bff']); if (st.pierce) traits.push(['Shoots through cover', '#3fe0ff']);
+    if (st.auto) traits.push(['Full auto: hold to fire', '#ff4f6d']); if (st.flame) traits.push(['Sets targets ablaze ×' + st.flame, '#ff7a1a']);
+    if (st.boom) traits.push(['Explosive rounds ×' + st.boom, '#ffb02e']); if (st.arc) traits.push(['Chain lightning to ' + st.arc, '#ffe94a']);
+    if (st.frost) traits.push(['Frost slows ×' + st.frost, '#9fe4ff']); if (st.spotF > 1) traits.push(['Kill spot +' + Math.round((st.spotF - 1) * 100) + '%', '#d7b0ff']);
+    const next = D.CL.filter(c => c.lv === st.lv + 1 && c.rar !== 'g').slice(0, 4).map(c => Game.knows(c.id) ? c.name : '???').join(', ');
+    const mc = st.lv >= D.MAXLV, cost = D.upCost(mc ? D.MAXLV + st.ot : st.lv), can = S.inv.bolts >= cost.bolts && S.inv.parts >= cost.parts;
+    const need = '<div class="ws-cost">' + D.modIcon('bolts', 22) + '<b class="' + (S.inv.bolts >= cost.bolts ? 'ok' : 'no') + '">' + fmt(S.inv.bolts) + ' / ' + cost.bolts + '</b> bolts ' +
+      D.modIcon('parts', 22) + '<b class="' + (S.inv.parts >= cost.parts ? 'ok' : 'no') + '">' + fmt(S.inv.parts) + ' / ' + cost.parts + '</b> electric parts</div>';
+    const up = mc
+      ? '<div class="ws-up mc"><h4>Mastercraft tuning ★' + (st.ot + 1) + '</h4><p>Your gun is at Level 10. Every further tuning adds another 15% damage, for ever.</p>' + need +
+        '<button class="btn gold" data-up="m"' + (can ? '' : ' disabled') + '>Tune it · +15% damage</button></div>'
+      : '<div class="ws-up"><h4>Raise to Level ' + (st.lv + 1) + '</h4><p>Every level adds <b>35% damage</b> and lets it hurt Level ' + (st.lv + 1) + ' creatures' + (next ? ' <i>(' + next + ')</i>' : '') + '. Pick one bonus as well:</p>' + need +
+        '<div class="ws-tracks">' + D.TRACKS.map(t => '<button class="ws-tr" style="--c:' + t.col + '" data-up="' + t.id + '"' + (can ? '' : ' disabled') + '><b>' + t.name + '</b><small>' + t.desc + '</small><em>×' + ((ws.tr[t.id] || 0)) + ' so far</em></button>').join('') + '</div>' +
+        (can ? '' : '<div class="warnline">Not enough salvage yet. Bolts and electric parts come from two creatures in every land: look for the small badges on the World Map.</div>') + '</div>';
+    $('ws-main').innerHTML = '<div class="ws-hero" style="background-image:url(assets/w/' + w.id + '.jpg)"><div class="ws-h"><small>' + (wsSel === S.weapon ? 'Equipped' : 'On the bench') + '</small><h2>' + w.name + '</h2>' +
+      '<div class="ws-pips">' + pips + '<span>' + lvName(st) + '</span></div></div>' + (wsSel === S.weapon ? '' : '<button class="btn sm gold ws-eq" data-equip="' + w.id + '">Equip</button>') + '</div>' +
+      '<div class="ws-stats">' +
+      wsStat('Damage', fmt(st.dmg), Math.log(st.dmg / 30) / Math.log(400), st.dmg > base.dmg * 1.01 ? '×' + (st.dmg / base.dmg).toFixed(st.dmg / base.dmg >= 10 ? 0 : 1) + ' stock' : '') +
+      wsStat('Fire rate', rpm + ' /min', Math.log(rpm / 20) / Math.log(70), st.auto ? 'full auto' : '') +
+      wsStat('Magazine', st.mag, st.mag / 40, st.mag > w.mag ? '+' + (st.mag - w.mag) : '') +
+      wsStat('Reload', st.reload.toFixed(2) + ' s', 1 - st.reload / 3, '') +
+      wsStat('Steadiness', Math.round((1 - st.sway) * 100) + '%', 0.2 + (1 - st.sway) * 0.8, 'less sway') +
+      wsStat('Noise', st.noise < 0.4 ? 'Quiet' : st.noise < 1 ? 'Loud' : 'Deafening', st.noise / 2, '') +
+      '</div><div class="ws-traits">' + (traits.length ? traits.map(t => '<span style="--c:' + t[1] + '">' + t[0] + '</span>').join('') : '<span class="none">No relics fitted. Add some from your stash →</span>') + '</div>' +
+      '<div class="ws-kill">Kills creatures up to <b>Level ' + st.lv + '</b>. One body shot does about <b>' + fmt(dps) + '</b>; a kill-spot hit drops anything it can hurt.</div>' + up;
+    // the relic stash
+    const holding = D.MODS.filter(m => S.found[m.id]).length;
+    $('ws-stash').innerHTML = '<h3>Relics <small>— fit as many as you like; taking one off is free</small></h3>' +
+      '<p class="fine">' + holding + ' of ' + D.MODS.length + ' kinds discovered. Copies stack: three Nuclear Reactors give three times the boost.</p>' +
+      D.MODS.slice().sort((a, b) => (S.found[b.id] ? 1 : 0) - (S.found[a.id] ? 1 : 0)).map(m => {
+        const have = S.inv.mods[m.id] || 0, on = ws.mods[m.id] || 0;
+        if (!S.found[m.id]) return '<div class="ws-mod unk">' + D.modIcon(m.id, 40, '?') + '<div class="wm-t"><b>Undiscovered relic</b><p>Turns up in ' + D.modZones(m.id).map(z => z.name).join(', ') + '.</p></div></div>';
+        return '<div class="ws-mod' + (on ? ' on' : '') + '">' + D.modIcon(m.id, 44, on || null) + '<div class="wm-t"><b>' + m.name + '</b><p>' + m.desc + ' <i>' + m.each + '.</i></p>' +
+          '<small>' + (on ? '<em>Fitted ×' + on + '</em> · ' : '') + 'In stash: ' + have + '</small></div>' +
+          '<div class="wm-b"><button class="btn sm gold" data-fit="' + m.id + '"' + (have ? '' : ' disabled') + '>Fit</button><button class="btn sm" data-unfit="' + m.id + '"' + (on ? '' : ' disabled') + '>Remove</button></div></div>';
+      }).join('');
+  }
+  function upgradeGun(t) {
+    const ws = S.wpn[wsSel], mc = ws.lv >= D.MAXLV, c = D.upCost(mc ? D.MAXLV + (ws.ot || 0) : ws.lv);
+    if (S.inv.bolts < c.bolts || S.inv.parts < c.parts) return;
+    S.inv.bolts -= c.bolts; S.inv.parts -= c.parts;
+    if (mc) ws.ot = (ws.ot || 0) + 1; else { ws.lv++; ws.tr[t] = (ws.tr[t] || 0) + 1; }
+    Game.save(); Snd.play('reload', { vol: 0.9, rate: 0.8 }); Snd.play('unlock', { vol: 0.8, delay: 0.2 });
+    toast(D.W[wsSel].name + (mc ? ' tuned: Mastercraft ★' + ws.ot : ' is now Level ' + ws.lv), 'good'); renderWorkshop();
+  }
+  function fitMod(id, on) {
+    const ws = S.wpn[wsSel];
+    if (on) { if (!(S.inv.mods[id] > 0)) return; S.inv.mods[id]--; ws.mods[id] = (ws.mods[id] || 0) + 1; }
+    else { if (!(ws.mods[id] > 0)) return; ws.mods[id]--; if (!ws.mods[id]) delete ws.mods[id]; S.inv.mods[id] = (S.inv.mods[id] || 0) + 1; }
+    Game.save(); Snd.play(on ? 'reload' : 'page', { vol: 0.7, rate: on ? 1.3 : 1 }); renderWorkshop();
   }
 
   /* ------------------------------------------------------------ events */
@@ -621,7 +732,12 @@
     else if (t.dataset.tab) { lodgeTab = t.dataset.tab; Snd.ui(); renderLodge(); }
     else if (t.dataset.ph) { Snd.ui(); photoCard(t.dataset.ph); }
     else if (t.dataset.cr) { Snd.ui(); creatureCard(t.dataset.cr); }
-    else if (t.dataset.equip) { S.weapon = t.dataset.equip; Game.save(); Snd.play('reload', { vol: 0.7 }); renderArmory(); }
+    else if (t.dataset.equip) { S.weapon = t.dataset.equip; Game.save(); Snd.play('reload', { vol: 0.7 }); if (screen === 'work') renderWorkshop(); else renderArmory(); }
+    else if (t.dataset.wsgo) { wsSel = t.dataset.wsgo; go('work'); }
+    else if (t.dataset.wsel) { wsSel = t.dataset.wsel; Snd.ui(); renderWorkshop(); }
+    else if (t.dataset.up) upgradeGun(t.dataset.up);
+    else if (t.dataset.fit) fitMod(t.dataset.fit, true);
+    else if (t.dataset.unfit) fitMod(t.dataset.unfit, false);
     else if (t.dataset.buyw) buyWeapon(t.dataset.buyw);
     else if (t.dataset.buyg) buyGear(t.dataset.buyg);
   });

@@ -353,7 +353,7 @@
     bgImg = img('assets/bg/' + zid + '.jpg'); fg = null;
     setupWorld();
     Hunt.preload(zid);
-    const S = Game.S, w = D.W[S.weapon];
+    const S = Game.S, w = Game.wstats(S.weapon);
     const dur = 120 + (Game.has('g_satchel') ? 30 : 0);
     const want = {}; (Game.wantedIn ? Game.wantedIn(zid) : []).forEach(q => { want[q.c.id] = { name: q.name, need: q.need, gold: q.gold, bonus: q.bonus, ren: q.ren, ready: q.ready }; });
     st = {
@@ -362,7 +362,7 @@
       w, ammo: w.mag, reloadT: 0, cycT: 0, autoR: 0, scoped: false, breath: 1, winded: false, holding: false,
       kickX: 0, kickY: 0, shake: 0, safeT: 0, zf: 0.85, flashT: 0, hurtT: 0, slow: 0, light: 0,
       mx: W / 2, my: Hh / 2, sx: W / 2, sy: Hh / 2, spawnT: 0.2, callCd: 0, tips: {}, tipT: 0,
-      over: false, paused: false, uniqueT: -1, uniqueSeen: false, glintT: -1, glint: null, relicFound: null,
+      over: false, paused: false, uniqueT: -1, uniqueSeen: false, glintT: -1, glint: null, loot: { bolts: 0, parts: 0, mods: [] }, trig: false,
       kc: null, optic: Game.has('g_optic'), maxC: 5 + (Game.has('g_boots') ? 2 : 0), banners: [], bannerT: 0, tagId: null, started: false,
       cam: false, cz: 2, film: 8, pics: [], shutT: 0, camCd: 0, camA: null, camAT: 0, pol: null
     };
@@ -370,17 +370,14 @@
     camX = maxCamX / 2;
     // one-of-a-kind sighting?
     const u = zone.unique;
-    if (u && !S.uniq[u.id] && (!u.req || Game.has(u.req))) {
+    if (u && !S.uniq[u.id]) {
       const pity = S.pityU[zid] || 0;
-      let ch = 0.2 + 0.16 * pity + (Game.has('r_foot') ? 0.1 : 0);
+      let ch = 0.2 + 0.16 * pity;
       if (S.judge) ch = Math.max(ch, 0.75);
       if (Math.random() < ch) st.uniqueT = rnd(0.22, 0.55) * dur;
     }
-    // relic glint?
-    if (!Game.has(zone.relic)) {
-      const pity = S.pityR[zid] || 0;
-      if (Math.random() < 0.34 + 0.33 * pity) st.glintT = rnd(0.15, 0.6) * dur;
-    }
+    // a relic glinting somewhere in the grass? Every land has its own, and they can be found again and again
+    { const pity = S.pityR[zid] || 0; if (Math.random() < 0.3 + 0.25 * pity || (S.judge && Math.random() < 0.6)) st.glintT = rnd(0.15, 0.6) * dur; }
     initWeather();
     for (let i = 0; i < 3; i++) spawn(pickDef(false), { inside: true });
     hudInit();
@@ -403,7 +400,7 @@
   function finish() {
     if (st.over) return;
     st.over = true; st.cam = false; st.scoped = false; document.body.classList.remove('scoped');
-    const res = { zone: zone.id, bag: st.bag, gold: st.gold, ren: st.ren, shots: st.shots, hits: st.hits, relic: st.relicFound, pics: st.pics, uniqueSeen: st.uniqueSeen, uniqueDue: st.uniqueT >= 0 || st.uniqueSeen };
+    const res = { zone: zone.id, bag: st.bag, gold: st.gold, ren: st.ren, shots: st.shots, hits: st.hits, loot: st.loot, glint: !!(st.glint && st.glint.got), pics: st.pics, uniqueSeen: st.uniqueSeen, uniqueDue: st.uniqueT >= 0 || st.uniqueSeen };
     setTimeout(() => { Hunt.stop(); Game.endHunt(res); }, 900);
   }
 
@@ -474,15 +471,14 @@
 
   /* ------------------------------------------------------------ creatures */
   function pickDef(mythicOnly) {
-    const S = Game.S, foot = Game.has('r_foot');
+    const S = Game.S;
     const onScreen = {}; st.cr.forEach(c => { onScreen[c.id] = (onScreen[c.id] || 0) + 1; });
     const hasL = st.cr.some(c => c.def.rar === 'l'), hasS = st.cr.some(c => c.def.mv === 's' || c.def.mv === 'p');
-    const pool = zone.list.filter(c => c.rar !== 'x' && (!c.req || Game.has(c.req)) && !(mythicOnly && c.rar === 'g') &&
+    const pool = zone.list.filter(c => c.rar !== 'x' && !(mythicOnly && c.rar === 'g') &&
       !(c.rar === 'l' && (hasL || onScreen[c.id] || st.t < 12)) && !((c.mv === 's' || c.mv === 'p') && hasS) && (onScreen[c.id] || 0) < 2 && (c.mv !== 's' || zone.water));
     const cnt = {}; pool.forEach(c => { cnt[c.rar] = (cnt[c.rar] || 0) + 1; });
     let tot = 0; const ws = pool.map(c => {
       let w = D.RAR[c.rar].w; if (c.rar === 'l') w = 1.9;
-      if (foot && (c.rar === 'r' || c.rar === 'l')) w *= 1.45;
       if (S.judge && c.rar !== 'g') w *= 1.6;
       w /= cnt[c.rar]; tot += w; return w;
     });
@@ -552,6 +548,7 @@
     if (def.mv === 'f') r *= 1.3;
     const xs = which && def.rar === 'x';            // a one-of-a-kind has a much smaller kill spot
     if (xs) r *= UQ_SPOT;
+    if (which && st && st.w && st.w.spotF > 1) r *= xs ? 1 + (st.w.spotF - 1) * 0.5 : st.w.spotF;
     r = Math.max(r, xs ? 4.5 : 7);
     const P = def.mv === 'f' ? g.top + g.h / 2 : g.top + g.h;
     return { x: c.x + ((c.vf > 0 ? 1 - u : u) - 0.5) * g.w * turnW(c), y: P + (g.top + v * g.h - P) * turnP(c, u), r, special: !!z };
@@ -617,9 +614,13 @@
   }
 
   function stepCreature(c, dt) {
+    if (c.slowT > 0 && c.state !== 'dying') {                 // frost rounds: the whole animal runs in slow motion
+      c.slowT -= dt; dt *= c.slowF;
+      if (Math.random() < dt * 30) { const g = geom(c); mote(g.left + Math.random() * g.w, g.top + Math.random() * g.h, '190,235,255'); }
+    }
+    if (c.burnT > 0 && c.state !== 'dying') { c.burnT -= dt; burnTick(c, dt); if (c.state === 'dying') return; }
     const def = c.def, z = zone, a = c.an; c.t += dt; c.age += dt; c.flash = Math.max(0, c.flash - dt);
     if (c.xf > 0) c.xf = Math.max(0, c.xf - dt);
-    const lyre = Game.has('r_lyre');
     if (c.state === 'dying') { stepDying(c, dt); return; }
     if (c.dir !== c.vdir) { c.vdir = c.dir; c.turnT = c.turnT < 1 ? 1 - c.turnT : 0; }          // start (or reverse) a turn
     if (c.turnT < 1) c.turnT = Math.min(1, c.turnT + dt / (c.state === 'flee' || c.state === 'charge' ? 0.36 : 0.62));
@@ -665,11 +666,11 @@
       if (def.mv !== 'f' && Math.random() < dt * 0.14 && c.x > 150 && c.x < BW - 150) { c.state = 'idle'; c.idleT = rnd(1.3, 3.4); c.settle = 0; c.turn = Math.random() < 0.25; }
       if (!a) c.rot = c.id === 'dullahan' ? Math.sin(c.t * 7) * 0.03 : def.mv === 'f' ? Math.sin(c.t * 0.9) * 0.05 : 0;
     } else if (c.state === 'flee') {
-      sp = go((def.rar === 'x' || def.rar === 'l' ? 1.9 : 3.1) * (lyre ? 0.72 : 1), 2.3);
+      sp = go(def.rar === 'x' || def.rar === 'l' ? 1.9 : 3.1, 2.3);
       if (def.mv === 'f') c.yy -= 46 * dt;
     } else if (c.state === 'charge') {
       const tx = camX + viewW / 2;
-      c.d += dt * (def.mv === 'f' ? 0.36 : 0.32) * (lyre ? 0.7 : 1) * (Game.has('r_gleipnir') ? 0.85 : 1);
+      c.d += dt * (def.mv === 'f' ? 0.36 : 0.32);
       c.x += clamp(tx - c.x, -1, 1) * Math.min(Math.abs(tx - c.x), 260 * dt);
       c.dir = tx > c.x + 80 ? 1 : tx < c.x - 80 ? -1 : c.dir;
       if (def.mv === 'f') c.yy = lerp(c.yy, BH * 0.5, dt * 1.2);
@@ -710,7 +711,7 @@
     const def = c.def; if (c.state === 'dying' || c.state === 'charge' || def.mv === 'p') return;
     const dist = Math.abs(c.x - bx);
     if (!hit && dist > radius) return;
-    const delay = (Game.has('r_lyre') ? 0.45 : 0.1) + Math.random() * 0.15;
+    const delay = 0.1 + Math.random() * 0.15;
     let next = null;
     if (def.mv === 's') { if (def.beh !== 'ag' && hit) next = 'flee'; }
     else if (def.beh === 'sk') next = 'flee';
@@ -737,6 +738,7 @@
   function swayAmp() {
     let a = (st.scoped ? 0.013 : st.cam ? 0.008 : 0.004) * Hh * (1 + 1.8 * P.amp);            // a moving rifle wanders
     if (Game.has('g_sticks')) a *= 0.5;
+    a *= st.w.sway || 1;
     if (st.holding && !st.winded) a *= 0.1; else if (st.winded) a *= 1.5;
     return a;
   }
@@ -772,7 +774,7 @@
     if (st.glint && !st.glint.got) {
       const gl = st.glint; if (Math.hypot(bx - gl.x, by - glY(gl)) < 46) { collectRelic(); hudAmmo(); if (st.ammo <= 0) st.autoR = 0.3; return; }
     }
-    const order = st.cr.slice().sort((p, q) => layer(q) - layer(p)), blk = propAt(bx, by);
+    const order = st.cr.slice().sort((p, q) => layer(q) - layer(p)), blk = w.pierce ? null : propAt(bx, by);   // plasma rounds burn straight through cover
     let hid = null;
     for (const c of order) {
       if (blk && layer(c) < blk.d) { if (!hid && hitTest(c, bx, by)) hid = c; continue; }      // behind a trunk or a rock: the round never gets there
@@ -785,7 +787,9 @@
     } else if (!hitC) {
       const horizon = (zone.water ? zone.water[0] : zone.yFar - 0.04) * BH;
       if (by > horizon) { puff(bx, by, zone.water && by < zone.yFar * BH - 30 ? '230,240,250' : '170,150,120', 7); Snd.play('miss', { vol: 0.35 }); }
+      else if (!blk) { hudAmmo(); if (st.ammo <= 0) st.autoR = 0.35; const r0 = w.noise * 1500 * (Game.has('g_ghillie') ? 0.5 : 1); st.cr.forEach(c => reactTo(c, false, bx, r0)); return; }   // into the sky: nothing to burst against
     }
+    sideFx(bx, by, hitC);
     const radius = w.noise * 1500 * (Game.has('g_ghillie') ? 0.5 : 1);
     st.cr.forEach(c => { if (c !== hitC) reactTo(c, false, bx, radius); });
     hudAmmo();
@@ -797,18 +801,18 @@
 
   function applyHit(c, h, bx, by) {
     const def = c.def, w = st.w;
-    if (def.spirit && !(w.arcane || Game.has('r_monocle'))) {
+    if (def.spirit && !w.arcane) {
       floatTxt(bx, by - 20, 'Passes straight through!', '#aef'); Snd.play('miss', { vol: 0.5 });
-      tip('Spirits cannot be harmed by ordinary rounds — find the Fae-Sight Monocle (Fae Hollow) or wield the Aether Lance.', 6, 'spirit');
+      tip('Spirits cannot be harmed by ordinary rounds. Fit Magic Bullets at the Workshop (they turn up in Fae Hollow, Blackmire Bayou and the Loch), or carry the Aether Lance.', 7, 'spirit');
       reactTo(c, true, bx, 0); return;
     }
-    if (w.tier < def.tier) {
+    if (w.lv < def.lv) {
       Snd.play('ricochet', { vol: 0.9 }); puff(bx, by, '255,230,150', 8);
       floatTxt(bx, by - 20, 'DEFLECTED', '#ff8a6a', 30);
-      tip('Your ' + w.name + ' cannot pierce ' + (def.rar === 'x' ? def.name : 'the ' + def.name) + ' — it takes a Tier ' + def.tier + ' weapon (' + D.WEAPONS[def.tier - 1].name + '). Visit the Armory.', 6, 'tier' + def.tier);
+      tip('Your ' + w.name + ' is Level ' + w.lv + '. ' + (def.rar === 'x' ? def.name : 'The ' + def.name) + ' is Level ' + def.lv + ': raise your gun to Level ' + def.lv + ' at the Workshop with bolts and electric parts.', 7, 'lv' + def.lv);
       reactTo(c, true, bx, 0); return;
     }
-    const noSilver = def.were && !(w.silver || Game.has('r_moonsilver'));
+    const noSilver = def.were && !w.silver;
     c.flash = 0.12; st.hits++;
     if (def.rar === 'x' && !(h.vital && !noSilver)) {   // a one-of-a-kind falls to its kill spot and to nothing else
       Snd.play('ricochet', { vol: 0.55, rate: 0.8 }); puff(bx, by, '255,225,140', 6);
@@ -818,6 +822,7 @@
       reactTo(c, true, bx, 0); return;
     }
     Snd.play('hit', { vol: 0.9, rate: rnd(0.9, 1.1) });
+    if (def.rar === 'x' && w.frost) affect(c, 0);          // frost still slows a one-of-a-kind, though nothing but the spot will drop it
     if (h.vital && !noSilver) {                          // the kill spot: one round, cleanly
       puff(bx, by, '255,225,140', 14);
       st.fx.push({ k: 'ring', x: bx, y: by, vx: 0, vy: 0, life: 0.55, t: 0, r: 9 });
@@ -826,13 +831,13 @@
     let dmg = w.dmg * 0.6 * (h.crit ? 2 : 1);
     if (noSilver) {
       dmg *= 0.2; floatTxt(bx, by - 46, 'It regenerates!', '#cbb');
-      tip('Were-beasts shrug off lead. Find the Moonsilver Ingot (Blackmire Bayou) or use the Silverthorn Crossbow.', 6, 'were');
-    }
-    if (def.sea && Game.has('r_trident')) dmg *= 2;
+      tip('Were-beasts shrug off lead. Fit a Silver-Coated Barrel at the Workshop (Blackmire Bayou and the Loch hide them), or use the Silverthorn Crossbow.', 7, 'were');
+    } else if (def.were) dmg *= w.wereF;
     c.hp -= dmg;
+    if (!noSilver) affect(c, w.dmg * 0.6);
     puff(bx, by, def.rar === 'g' ? '200,180,150' : '255,225,140', 6);
     if (c.hp <= 0) { kill(c, false, bx, by); return; }
-    if (!noSilver) floatTxt(bx, by - 20, h.crit ? 'Head hit' : 'Wounded', '#ffb27a', 24);
+    if (!noSilver) floatTxt(bx, by - 20, (h.crit ? 'Head hit  ' : 'Wounded  ') + '−' + Math.round(dmg).toLocaleString(), '#ffb27a', 24);
     tip(Game.knows(def.id) ? 'Wounded, not killed. Its kill spot is ' + window.MAN[def.id][0] + ' — the red ring in your scope.'
       : 'Body shots only wound. Every creature has one kill spot — search the sites on the World Map for its Field Manual page.', 6, 'wound');
     if (c.state === 'charge') { c.d = Math.max(0.3, c.d - 0.22); floatTxt(bx, by - 46, 'Staggered!', '#ffd24a'); }
@@ -876,16 +881,76 @@
       Snd.play('dissolve', { vol: 0.6 }); Snd.play('coin', { vol: 0.6, delay: 0.15 });
       if (first) banner('u', 'NEW SPECIES', def.name + ' added to your Trophy Lodge', 2.6);
     } else { Snd.play('coin', { vol: 0.5, delay: 0.1 }); if (first && knew) tip(def.name + ' bagged — common game earns gold but no Mythic Renown.', 4, 'game'); }
+    if (def.drop) dropLoot(c, g);
+    if (def.rar === 'x') { findMod(pickOne(zone.mods), c.x, g.top + g.h * 0.3, 'its hoard'); findMod(pickOne(D.MODS).id, c.x, g.top + g.h * 0.5, 'its hoard'); }
     hudBag();
   }
 
   function collectRelic() {
-    const gl = st.glint; gl.got = true; st.relicFound = zone.relic;
-    Game.giveRelic(zone.relic);
-    const r = D.R[zone.relic];
-    Snd.play('relic', { vol: 1 }); Snd.play('fanfare_rare', { vol: 0.5, delay: 0.3 });
-    for (let i = 0; i < 50; i++) mote(gl.x + rnd(-30, 30), glY(gl) + rnd(-30, 20), '170,230,255');
-    banner('relic', 'RELIC FOUND', r.name + ' — ' + r.desc, 6.5);
+    const gl = st.glint; gl.got = true;
+    findMod(pickOne(zone.mods), gl.x, glY(gl), 'it was glinting in the grass');
+  }
+  const pickOne = a => a[Math.floor(Math.random() * a.length)];
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)).join(',');
+  function findMod(id, x, y, how) {                  // a relic: a weapon modification for the Workshop
+    const m = D.M[id]; Game.giveMod(id); st.loot.mods.push(id);
+    Snd.play('relic', { vol: 1 }); Snd.play('fanfare_rare', { vol: 0.45, delay: 0.3 });
+    for (let i = 0; i < 46; i++) mote(x + rnd(-34, 34), y + rnd(-34, 20), rgb(m.col));
+    floatTxt(x, y - 60, 'RELIC: ' + m.name, m.col, 28);
+    banner('relic', 'RELIC FOUND', D.modIcon(id, 30) + ' ' + m.name + ' — ' + m.short + (how ? ' · ' + how : '') + '. Fit it in the Workshop.', 5.5);
+  }
+  function dropLoot(c, g) {                          // salvage: two creatures in every land carry bolts or electric parts
+    const def = c.def, n = zone.n, rm = { g: 1, u: 1.5, r: 2.4, l: 3 }[def.rar] || 1;
+    const amt = Math.max(1, Math.round((def.drop === 'bolts' ? 2 + 1.5 * n : 1.2 + 0.9 * n) * rm * rnd(0.8, 1.25)));
+    Game.addRes(def.drop, amt); st.loot[def.drop] += amt;
+    floatTxt(c.x, g.top - 78, '+' + amt + ' ' + (def.drop === 'bolts' ? (amt > 1 ? 'bolts' : 'bolt') : (amt > 1 ? 'electric parts' : 'electric part')), D.RES[def.drop].col, 24);
+    Snd.play('coin', { vol: 0.4, rate: 0.7, delay: 0.25 });
+    if (Math.random() < ({ g: 0.1, u: 0.18, r: 0.3, l: 0.4 }[def.rar] || 0.1)) findMod(pickOne(zone.mods), c.x, g.top + g.h * 0.4, 'the ' + def.name + ' was carrying it');
+  }
+  function affect(c, shot) {                         // flame and frost on whatever the round struck
+    const w = st.w;
+    if (w.frost) { c.slowT = 6; c.slowF = 1 / (1 + 0.6 * w.frost); if (c.state === 'charge') c.d = Math.max(0.3, c.d - 0.12); }
+    if (w.flame && shot > 0 && c.def.rar !== 'x') { c.burnT = 4; c.burnD = Math.max(c.burnD || 0, shot * 0.25 * w.flame); }
+  }
+  function burnTick(c, dt) {
+    c.hp -= c.burnD * dt;
+    if (Math.random() < dt * 26) { const g = geom(c); st.fx.push({ k: 'mote', x: g.left + Math.random() * g.w, y: g.top + g.h * (0.15 + Math.random() * 0.75), vx: rnd(-12, 12), vy: rnd(-130, -50), life: rnd(0.35, 0.8), t: 0, col: Math.random() < 0.5 ? '255,130,30' : '255,205,80', r: rnd(2.6, 5.5) }); }
+    if (c.hp <= 0) { c.burnT = 0; const g = geom(c); kill(c, false, c.x, g.top + g.h / 2); }
+  }
+  function splash(c, dmg, x, y, col) {               // blast and lightning damage obey the same rules as a round
+    const def = c.def, w = st.w, g = geom(c);
+    if (def.rar === 'x' || w.lv < def.lv || (def.spirit && !w.arcane)) { if (def.rar === 'x' || w.lv < def.lv) floatTxt(c.x, g.top - 6, def.rar === 'x' ? 'NO EFFECT' : 'DEFLECTED', '#ff8a6a', 20); if (w.frost && def.rar === 'x') affect(c, 0); reactTo(c, true, x, 0); return; }
+    if (def.were) dmg *= w.silver ? w.wereF : 0.2;
+    c.hp -= dmg; c.flash = 0.12;
+    floatTxt(c.x + rnd(-24, 24), g.top - 6, '−' + Math.round(dmg).toLocaleString(), col, 20);
+    if (c.hp <= 0) { kill(c, false, c.x, g.top + g.h / 2); return; }
+    affect(c, dmg);
+    reactTo(c, true, x, 0);
+  }
+  function sideFx(bx, by, hitC) {                    // fireball rounds burst, lightning stingers jump
+    const w = st.w, shot = w.dmg * 0.6;
+    if (w.boom) {
+      const R = 70 + 35 * w.boom;
+      st.fx.push({ k: 'boom', x: bx, y: by, vx: 0, vy: 0, life: 0.5, t: 0, r: R });
+      puff(bx, by, '255,150,60', 12); Snd.play('shot_nitro', { vol: 0.45, rate: 0.55 });
+      st.shake = Math.max(st.shake, 6 + 3 * Math.min(4, w.boom));
+      for (const c of st.cr.slice()) {
+        if (c.state === 'dying' || c.dead) continue;
+        const g = geom(c), d = Math.hypot(c.x - bx, g.top + g.h / 2 - by) - Math.max(g.w, g.h) * 0.35;
+        if (d <= R) splash(c, shot * 0.4 * w.boom * (1 - Math.max(0, d) / R * 0.5), bx, by, '#ffb02e');
+      }
+    }
+    if (w.arc && hitC) {
+      const near = st.cr.filter(c => c !== hitC && c.state !== 'dying' && !c.dead)
+        .map(c => ({ c, d: Math.abs(c.x - hitC.x) + Math.abs(layer(c) - layer(hitC)) * 500 })).filter(o => o.d < 1200).sort((a, b) => a.d - b.d).slice(0, w.arc);
+      let from = { x: bx, y: by };
+      near.forEach(o => {
+        const g = geom(o.c), to = { x: o.c.x, y: g.top + g.h * 0.45 };
+        st.fx.push({ k: 'zap', x: from.x, y: from.y, x2: to.x, y2: to.y, vx: 0, vy: 0, life: 0.32, t: 0 });
+        splash(o.c, shot * 0.5, to.x, to.y, '#ffe94a'); from = to;
+      });
+      if (near.length) { Snd.play('ricochet', { vol: 0.5, rate: 1.6 }); st.light = Math.max(st.light, 0.3); }
+    }
   }
 
   function useCall() {
@@ -897,16 +962,22 @@
   /* ------------------------------------------------------------ HUD */
   function hudInit() {
     $('h-zone').textContent = zone.name;
-    $('h-wname').textContent = st.w.name;
-    $('h-wimg').src = 'assets/w/' + st.w.id + '.jpg';
+    hudWeapon();
     $('h-feed').innerHTML = ''; $('h-banner').className = ''; $('h-banner').innerHTML = '';
     $('h-tip').classList.remove('show'); $('h-tag').classList.remove('show');
     $('h-keys').innerHTML = '<b>WASD</b> walk &nbsp; <b>Shift</b> run / steady &nbsp; <b>C</b> sneak &nbsp; <b>RMB</b> / <b>Space</b> scope &nbsp; <b>V</b> camera &nbsp; <b>Wheel</b> zoom &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload' +
       (Game.has('g_calls') ? ' &nbsp; <b>Q</b> call' : '') + ' &nbsp; <b>1–6</b> weapon &nbsp; <b>Esc</b> camp';
     hudAmmo(); hudBag();
   }
+  function hudWeapon() {
+    const w = st.w, ks = Object.keys(w.mods).filter(q => w.mods[q] > 0);
+    $('h-wname').innerHTML = w.name + ' <span class="hlv">Lv ' + w.lv + (w.ot ? ' ★' + w.ot : '') + '</span>' + (ks.length ? '<span class="hmods">' + ks.map(q => D.modIcon(q, 18, w.mods[q] > 1 ? w.mods[q] : null)).join('') + '</span>' : '');
+    $('h-wimg').src = 'assets/w/' + w.id + '.jpg';
+  }
   function hudAmmo() {
-    let h = ''; for (let i = 0; i < st.w.mag; i++) h += '<i class="' + (i < st.ammo ? 'on' : '') + '"></i>';
+    let h = '';
+    if (st.w.mag > 24) h = '<span class="anum">' + st.ammo + ' / ' + st.w.mag + '</span>';
+    else for (let i = 0; i < st.w.mag; i++) h += '<i class="' + (i < st.ammo ? 'on' : '') + '"></i>';
     $('h-ammo').innerHTML = st.reloadT > 0 ? '<span class="rl">RELOADING…</span>' : h;
   }
   function hudBag() {
@@ -966,6 +1037,7 @@
     st.kickX *= Math.exp(-rdt * 7); st.kickY *= Math.exp(-rdt * 7);
     st.shake = Math.max(0, st.shake - rdt * 60); st.flashT -= rdt; st.hurtT = Math.max(0, st.hurtT - rdt * 0.9);
     if (st.cycT > 0) st.cycT -= rdt;
+    if (st.trig && st.w.auto && !st.cam && !st.over && st.cycT <= 0 && st.reloadT <= 0 && st.ammo > 0) fire();   // full auto: keeps firing while the trigger is held
     if (st.camCd > 0) st.camCd -= rdt;
     if (st.shutT > 0) st.shutT -= rdt;
     if (st.pol) { st.pol.t += rdt; if (st.pol.t > 3.6) st.pol = null; }
@@ -1034,9 +1106,9 @@
         const key = def.id + (found.hp < def.hp ? Math.ceil(found.hp / def.hp * 20) : 'f') + (on ? 'v' : '');
         if (st.tagId !== key) {
           st.tagId = key;
-          const warn = st.w.tier < def.tier ? '<span class="warn">Needs Tier ' + def.tier + ' weapon</span>' : (def.spirit && !(st.w.arcane || Game.has('r_monocle'))) ? '<span class="warn">Spirit — immune</span>'
-            : (def.were && !(st.w.silver || Game.has('r_moonsilver'))) ? '<span class="warn">Needs silver</span>' : '';
-          tag.innerHTML = '<b style="color:' + R.color + '">' + (known ? def.name : '??? — unknown species') + '</b><span class="rr">' + R.name + (def.rar === 'g' ? ' · no renown' : '') + '</span>' + warn +
+          const warn = st.w.lv < def.lv ? '<span class="warn">Level ' + def.lv + ' — your gun is Level ' + st.w.lv + '</span>' : (def.spirit && !st.w.arcane) ? '<span class="warn">Spirit — needs Magic Bullets</span>'
+            : (def.were && !st.w.silver) ? '<span class="warn">Needs silver</span>' : '';
+          tag.innerHTML = '<b style="color:' + R.color + '">' + (known ? def.name : '??? — unknown species') + '</b><span class="rr">' + R.name + ' · Level ' + def.lv + (def.rar === 'g' ? ' · no renown' : '') + (def.drop && known ? ' · carries ' + (def.drop === 'bolts' ? 'bolts' : 'electric parts') : '') + '</span>' + warn +
             (known ? '<span class="vt' + (on ? ' on' : '') + '">' + (on ? '● On the kill spot' : (def.rar === 'x' ? 'Falls only to: ' : 'Kill shot: ') + window.MAN[def.id][0]) + '</span>' : '<span class="vt unk">' + (def.rar === 'x' ? 'Kill spot unknown — and nothing else will drop it' : 'Kill spot unknown — no Field Manual page') + '</span>') +
             (found.hp < def.hp ? '<div class="hpb"><i style="width:' + clamp(found.hp / def.hp, 0, 1) * 100 + '%"></i></div>' : '');
         }
@@ -1231,6 +1303,16 @@
         const q = p.t / p.life;
         c.strokeStyle = 'rgba(255,225,150,' + (1 - q).toFixed(3) + ')'; c.lineWidth = 3 * (1 - q) + 0.5;
         c.beginPath(); c.arc(p.x, p.y, p.r * (1 + q * 7), 0, 6.3); c.stroke();
+      } else if (p.k === 'boom') {
+        const q = p.t / p.life, r = p.r * (0.35 + 0.65 * Math.sqrt(q)), gr = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+        gr.addColorStop(0, 'rgba(255,250,215,' + (1 - q).toFixed(3) + ')'); gr.addColorStop(0.38, 'rgba(255,165,45,' + (0.9 * (1 - q)).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(190,40,0,0)');
+        c.fillStyle = gr; c.beginPath(); c.arc(p.x, p.y, r, 0, 6.3); c.fill();
+      } else if (p.k === 'zap') {
+        const a = 1 - p.t / p.life;
+        c.save(); c.strokeStyle = 'rgba(255,248,170,' + a.toFixed(3) + ')'; c.lineWidth = 3.2; c.shadowColor = '#ffe94a'; c.shadowBlur = 14; c.lineJoin = 'round';
+        c.beginPath(); c.moveTo(p.x, p.y);
+        for (let i = 1; i < 9; i++) { const f = i / 9; c.lineTo(p.x + (p.x2 - p.x) * f + rnd(-20, 20), p.y + (p.y2 - p.y) * f + rnd(-20, 20)); }
+        c.lineTo(p.x2, p.y2); c.stroke(); c.restore();
       }
     }
     drawWeather(c, view, lens);
@@ -1564,10 +1646,11 @@
     if (on) tip('Camera up. Frame the creature, zoom with the wheel, click for the shutter. Closer, centred and unhidden makes a better print.', 6, 'cam');
   }
   function switchWeapon(i) {
-    const w = D.WEAPONS[i]; if (!w || !st || st.over || w === st.w) return;
-    if (!Game.ownsWeapon(w.id)) { tip('You do not own the ' + w.name + ' yet — buy it in the Armory.', 3); return; }
-    st.w = w; Game.S.weapon = w.id; Game.save(); st.ammo = w.mag; st.reloadT = 0.6; st.cycT = 0; Snd.play('reload', { vol: 0.6, rate: 1.4 });
-    $('h-wname').textContent = w.name; $('h-wimg').src = 'assets/w/' + w.id + '.jpg'; hudAmmo();
+    const w0 = D.WEAPONS[i]; if (!w0 || !st || st.over || w0.id === st.w.id) return;
+    if (!Game.ownsWeapon(w0.id)) { tip('You do not own the ' + w0.name + ' yet — buy it in the Armory, then raise it in the Workshop.', 3); return; }
+    const w = Game.wstats(w0.id);
+    st.w = w; Game.S.weapon = w.id; Game.save(); st.ammo = w.mag; st.reloadT = 0.6; st.cycT = 0; st.tagId = null; Snd.play('reload', { vol: 0.6, rate: 1.4 });
+    hudWeapon(); hudAmmo();
   }
   Hunt.pause = function (p) {
     if (!st || st.over) return; st.paused = p; $('h-pause').classList.toggle('hidden', !p); if (p) { setScope(false); setCam(false); } lastT = performance.now();
@@ -1580,9 +1663,10 @@
     if (!Hunt.active || !st || st.paused) return;
     if (e.target.closest && e.target.closest('#h-pause')) return;
     Snd.init();
-    if (e.button === 0) { if (st.cam) snap(); else fire(); } else if (e.button === 2) setScope(!st.scoped);
+    if (e.button === 0) { if (st.cam) snap(); else { st.trig = true; fire(); } } else if (e.button === 2) setScope(!st.scoped);
     e.preventDefault();
   });
+  window.addEventListener('mouseup', e => { if (st && e.button === 0) st.trig = false; });
   window.addEventListener('wheel', e => { if (!Hunt.active || !st || st.paused) return; if (st.cam) st.cz = clamp(st.cz * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 1.2, 5); else st.zf = clamp(st.zf - Math.sign(e.deltaY) * 0.08, 0.55, 1); }, { passive: true });
   window.addEventListener('contextmenu', e => { if (Hunt.active) e.preventDefault(); });
   window.addEventListener('keydown', e => {
@@ -1597,7 +1681,7 @@
     else if (key === 'shift' || key === 'tab') e.preventDefault();
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-  window.addEventListener('blur', () => { for (const q in keys) keys[q] = false; });
+  window.addEventListener('blur', () => { for (const q in keys) keys[q] = false; if (st) st.trig = false; });
   Hunt._dbg = () => ({ st, zone, snap, assess, camView, plate, paintPhoto, setCam, setScope, geom, spawn, kill, draw, fire, spot, hitTest, applyHit, tick: dt => { update(dt, dt); draw(); }, camX: () => camX, camY: () => camY, k: () => k,
     P, keys, shiftWorld, visibleProps, propAt, propBox, layer, world: () => ({ Cg, Cb, yH, WZ }), move: (dx, dz) => { shiftWorld(dx, dz); P.x += dx; P.z += dz; } });
 })();

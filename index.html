@@ -22,7 +22,7 @@
       <button class="btn big" id="b-new">New Expedition</button>
       <button class="btn big" id="b-how">How to Play</button>
     </div>
-    <label class="judge"><input type="checkbox" id="judge"><span></span>Judge's Pass — every hunting ground, weapon and relic unlocked for a quick tour</label>
+    <label class="judge"><input type="checkbox" id="judge"><span></span>Judge's Pass — every hunting ground unlocked, every gun at Level 10, and a stash of relics to build something ridiculous</label>
   </div>
   <div class="t-foot">87 creatures &nbsp;·&nbsp; 9 hunting grounds &nbsp;·&nbsp; 9 one-of-a-kind legends &nbsp;·&nbsp; 36 sites to explore &nbsp;·&nbsp; sound on &nbsp;·&nbsp; press F for full screen</div>
 </section>
@@ -56,8 +56,20 @@
     <div class="arm-weapons" id="arm-weapons"></div>
     <div class="arm-side">
       <h3>Field Gear</h3><div class="gear-grid" id="arm-gear"></div>
-      <h3>Relics <small>— found in the field, never sold</small></h3><div class="gear-grid" id="arm-relics"></div>
+      <h3>Workshop stash <small>— salvage and relics are found, never sold</small></h3><div id="arm-relics"></div>
     </div>
+  </div>
+</section>
+
+<!-- ===================== WORKSHOP ===================== -->
+<section id="s-work" class="screen">
+  <div class="bgimg" style="background-image:url(assets/ui/armory.jpg)"></div>
+  <div class="lodge-shade"></div>
+  <header class="topbar" id="topbar-work"></header>
+  <div class="ws-body">
+    <div class="ws-list" id="ws-list"></div>
+    <div class="ws-main" id="ws-main"></div>
+    <div class="ws-stash" id="ws-stash"></div>
   </div>
 </section>
 
