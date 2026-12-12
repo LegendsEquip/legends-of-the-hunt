@@ -44,6 +44,19 @@
     } catch (e) { return null; }
   };
 
+  /* a footfall: a short thump of noise, brighter on snow and rock than on grass */
+  Snd.step = function (vol, bright) {
+    if (!ctx || Snd.muted || ctx.state !== 'running') return;
+    try {
+      const n = (ctx.sampleRate * 0.11) | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.4);
+      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = 0.8 + Math.random() * 0.4;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = (bright || 1000) * (0.85 + Math.random() * 0.3);
+      const g = ctx.createGain(); g.gain.value = vol * Snd.vol.sfx * 1.6;
+      s.connect(f); f.connect(g); g.connect(master); s.start();
+    } catch (e) { /* ignore */ }
+  };
+
   Snd.heartbeat = function (on) {
     if (!ctx || !buf.heartbeat) return;
     if (on && !hb) {

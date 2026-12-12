@@ -5,6 +5,7 @@ A browser hunting game where the quarry is the stuff of legend: Bigfoot, the Jac
 **Play it:** https://legendsequip.github.io/legends-of-the-hunt/
 
 - 87 creatures across 9 hunting grounds on a world map, with real animated walk cycles
+- Walk the hunting grounds on foot: trees, rocks and ruins hide game and stop bullets, and your footsteps carry
 - Every creature has one kill spot: hit it and the animal drops; anything else only wounds it
 - An explorable map: 36 sites to search for Field Manual pages that mark each kill spot in your scope
 - 6 weapons, field gear, and 9 hidden relics that unlock tougher quarry
@@ -16,9 +17,11 @@ A browser hunting game where the quarry is the stuff of legend: Bigfoot, the Jac
 
 | Action | Input |
 | --- | --- |
-| Look / pan | Mouse (push to the screen edges) or A / D |
+| Walk | W A S D (or the up / down arrows) |
+| Run / sneak | Hold Shift to run (loud) / hold C to sneak (quiet) |
+| Look | Mouse (push to the screen edges) or the left / right arrows |
 | Scope | Right-click or Space; mouse wheel zooms |
-| Steady aim | Hold Shift |
+| Steady aim | Hold Shift while scoped |
 | Fire | Left-click |
 | Reload / swap weapon | R / 1–6 |
 | Full screen | F |

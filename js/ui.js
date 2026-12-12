@@ -109,7 +109,8 @@
 
   function howTo() {
     modal('<h2>How to Hunt</h2><div class="how">' +
-      '<div><b>Look</b><span>Move the mouse. Push it to the screen edges (or use A / D) to pan across the hunting ground.</span></div>' +
+      '<div><b>Walk</b><span>W A S D walks you through the hunting ground. Hold Shift to run — fast, but everything hears you. Hold C to sneak. Stand still and you are silent.</span></div>' +
+      '<div><b>Look</b><span>Move the mouse. Push it to the screen edges to turn your head. Trees and rocks hide game and stop bullets, so move for a clear line.</span></div>' +
       '<div><b>Scope</b><span>Right-click or Space raises your scope; the mouse wheel zooms it. Hold Shift to hold your breath and steady the crosshair.</span></div>' +
       '<div><b>Fire</b><span>Left-click. R reloads, 1–6 swaps weapons.</span></div>' +
       '<div><b>Kill shot</b><span>Every creature has <u>one kill spot</u>, usually the head, sometimes the heart or stranger. Hit it and the animal drops on the spot for a bonus. Anything else only wounds it, and wounded animals run or charge.</span></div>' +
