@@ -57,6 +57,21 @@
     } catch (e) { /* ignore */ }
   };
 
+  /* a camera shutter: two dry clicks */
+  Snd.shutter = function () {
+    if (!ctx || Snd.muted || ctx.state !== 'running') return;
+    try {
+      for (const q of [[0, 0.03, 3800, 0.9], [0.075, 0.045, 2400, 0.7]]) {
+        const n = (ctx.sampleRate * q[1]) | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+        const s = ctx.createBufferSource(); s.buffer = b;
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = q[2]; f.Q.value = 1.2;
+        const g = ctx.createGain(); g.gain.value = q[3] * Snd.vol.sfx * 1.8;
+        s.connect(f); f.connect(g); g.connect(master); s.start(ctx.currentTime + q[0]);
+      }
+    } catch (e) { /* ignore */ }
+  };
+
   Snd.heartbeat = function (on) {
     if (!ctx || !buf.heartbeat) return;
     if (on && !hb) {

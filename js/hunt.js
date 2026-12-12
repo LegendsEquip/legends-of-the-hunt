@@ -12,6 +12,7 @@
   let zone = null, bgImg = null, fg = null, vig = null, st = null, raf = 0, lastT = 0;
   const imgs = {}, masks = {};
   const keys = {};
+  let lensZ = 1, camDraw = false, patCx = null;   // zoom of the lens being drawn; true while a camera or a print draws; a context for prints made outside a hunt
 
   function img(src) {
     let i = imgs[src];
@@ -197,11 +198,11 @@
       src = document.createElement('canvas'); src.width = w; src.height = h;
       const x = src.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(from.src, 0, 0, from.w, from.h, 0, 0, w, h);
     }
-    return (gtex[key] = { src, pat: cx.createPattern(src, 'repeat'), fx: w / tex.naturalWidth, fy: h / tex.naturalHeight, w, h });
+    return (gtex[key] = { src, pat: (cx || patCx).createPattern(src, 'repeat'), fx: w / tex.naturalWidth, fy: h / tex.naturalHeight, w, h });
   }
   function drawGround(c, lens, view) {
     const tex = img('assets/g/' + zone.id + '.jpg'); if (!WZ || !ok(tex)) return false;
-    const sA = WZ.fade[0], sB = WZ.fade[1], zm = lens ? zoomF() : 1, kk = k * zm, qx = tex.naturalWidth / WZ.g[0], qz = tex.naturalHeight / WZ.g[1];
+    const sA = WZ.fade[0], sB = WZ.fade[1], zm = lens ? lensZ : 1, kk = k * zm, qx = tex.naturalWidth / WZ.g[0], qz = tex.naturalHeight / WZ.g[1];
     const yEnd = Math.min(view.y1, BH + 60), x0 = view.x0 - 2, xw = view.x1 - view.x0 + 4;
     let y = Math.max(view.y0, yH + Cb * sA);
     c.save();
@@ -247,7 +248,7 @@
   }
   function walk(dt) {
     const fwd = ((keys.w || keys.arrowup) ? 1 : 0) - ((keys.s || keys.arrowdown) ? 1 : 0), side = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
-    const moving = !!(fwd || side) && !st.over, sneak = !!keys.c || st.scoped;
+    const moving = !!(fwd || side) && !st.over, sneak = !!keys.c || st.scoped || st.cam;
     P.run = moving && !!keys.shift && !sneak && fwd > 0;
     P.amp += ((moving ? 1 : 0) - P.amp) * Math.min(1, dt * 8);
     const want = !moving ? 0 : P.run ? 2.2 : sneak ? 0.45 : 1;
@@ -359,7 +360,8 @@
       kickX: 0, kickY: 0, shake: 0, safeT: 0, zf: 0.85, flashT: 0, hurtT: 0, slow: 0, light: 0,
       mx: W / 2, my: Hh / 2, sx: W / 2, sy: Hh / 2, spawnT: 0.2, callCd: 0, tips: {}, tipT: 0,
       over: false, paused: false, uniqueT: -1, uniqueSeen: false, glintT: -1, glint: null, relicFound: null,
-      kc: null, optic: Game.has('g_optic'), maxC: 5 + (Game.has('g_boots') ? 2 : 0), banners: [], bannerT: 0, tagId: null, started: false
+      kc: null, optic: Game.has('g_optic'), maxC: 5 + (Game.has('g_boots') ? 2 : 0), banners: [], bannerT: 0, tagId: null, started: false,
+      cam: false, cz: 2, film: 8, pics: [], shutT: 0, camCd: 0, camA: null, camAT: 0, pol: null
     };
     resize();
     camX = maxCamX / 2;
@@ -392,13 +394,13 @@
     Hunt.active = false; cancelAnimationFrame(raf);
     Snd.heartbeat(false);
     $('hud').classList.add('hidden'); if (cv) cv.classList.add('hidden');
-    $('h-pause').classList.add('hidden');
+    $('h-pause').classList.add('hidden'); document.body.classList.remove('scoped');
   };
 
   function finish() {
     if (st.over) return;
-    st.over = true;
-    const res = { zone: zone.id, bag: st.bag, gold: st.gold, ren: st.ren, shots: st.shots, hits: st.hits, relic: st.relicFound, uniqueSeen: st.uniqueSeen, uniqueDue: st.uniqueT >= 0 || st.uniqueSeen };
+    st.over = true; st.cam = false; st.scoped = false; document.body.classList.remove('scoped');
+    const res = { zone: zone.id, bag: st.bag, gold: st.gold, ren: st.ren, shots: st.shots, hits: st.hits, relic: st.relicFound, pics: st.pics, uniqueSeen: st.uniqueSeen, uniqueDue: st.uniqueT >= 0 || st.uniqueSeen };
     setTimeout(() => { Hunt.stop(); Game.endHunt(res); }, 900);
   }
 
@@ -727,7 +729,7 @@
 
   /* ------------------------------------------------------------ shooting */
   function swayAmp() {
-    let a = (st.scoped ? 0.013 : 0.004) * Hh * (1 + 1.8 * P.amp);            // a moving rifle wanders
+    let a = (st.scoped ? 0.013 : st.cam ? 0.008 : 0.004) * Hh * (1 + 1.8 * P.amp);            // a moving rifle wanders
     if (Game.has('g_sticks')) a *= 0.5;
     if (st.holding && !st.winded) a *= 0.1; else if (st.winded) a *= 1.5;
     return a;
@@ -830,10 +832,11 @@
     const prev = S.best[def.id], first = !prev, knew = Game.knows(def.id);
     let gold = def.gold * (0.8 + (c.score - 50) / 50 * 0.5) * (clean ? 1.5 : 1);
     if (first && def.rar !== 'g' && def.rar !== 'x') gold *= 2;
+    if (c.photo) gold *= 1.25;                      // documented on film before the shot
     gold = Math.max(5, Math.round(gold / 5) * 5);
     const ren = Math.round(R.renown * (first && def.rar !== 'x' ? 3 : 1));
     const record = !first && c.score > prev.s;
-    st.bag.push({ id: def.id, gold, ren, crit: clean, score: c.score, first, record });
+    st.bag.push({ id: def.id, gold, ren, crit: clean, score: c.score, first, record, doc: !!c.photo });
     st.gold += gold; st.ren += ren;
     Game.recordKill(def.id, c.score, gold, ren);
     const g = geom(c);
@@ -884,7 +887,7 @@
     $('h-wimg').src = 'assets/w/' + st.w.id + '.jpg';
     $('h-feed').innerHTML = ''; $('h-banner').className = ''; $('h-banner').innerHTML = '';
     $('h-tip').classList.remove('show'); $('h-tag').classList.remove('show');
-    $('h-keys').innerHTML = '<b>WASD</b> walk &nbsp; <b>Shift</b> run / steady &nbsp; <b>C</b> sneak &nbsp; <b>RMB</b> / <b>Space</b> scope &nbsp; <b>Wheel</b> zoom &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload' +
+    $('h-keys').innerHTML = '<b>WASD</b> walk &nbsp; <b>Shift</b> run / steady &nbsp; <b>C</b> sneak &nbsp; <b>RMB</b> / <b>Space</b> scope &nbsp; <b>V</b> camera &nbsp; <b>Wheel</b> zoom &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload' +
       (Game.has('g_calls') ? ' &nbsp; <b>Q</b> call' : '') + ' &nbsp; <b>1–6</b> weapon &nbsp; <b>Esc</b> camp';
     hudAmmo(); hudBag();
   }
@@ -935,20 +938,28 @@
     st.t += dt;
     if (!st.over) { st.time -= dt; if (st.time <= 0) { st.time = 0; banner('end', 'The light is fading', 'Time to head back to camp…', 2); finish(); } }
     // input
-    const sm = 1 - Math.exp(-rdt * (st.scoped ? 14 : 30));
+    const sm = 1 - Math.exp(-rdt * (st.scoped || st.cam ? 14 : 30));
     st.sx += (st.mx - st.sx) * sm; st.sy += (st.my - st.sy) * sm;
     const edge = W * 0.07; let pan = 0;
     if (st.mx < edge) pan = -(1 - st.mx / edge); else if (st.mx > W - edge) pan = (1 - (W - st.mx) / edge);
     if (keys.arrowleft) pan = -1; if (keys.arrowright) pan = 1;
-    camX = clamp(camX + pan * (st.scoped ? 380 : 900) * rdt, 0, maxCamX);
+    camX = clamp(camX + pan * (st.scoped || st.cam ? 380 : 900) * rdt, 0, maxCamX);
     walk(dt);
-    st.holding = !!keys.shift && st.scoped;
+    st.holding = !!keys.shift && (st.scoped || st.cam);
     if (st.holding && !st.winded) { st.breath -= rdt * 0.26; if (st.breath <= 0) { st.breath = 0; st.winded = true; } }
     else { st.breath = Math.min(1, st.breath + rdt * 0.2); if (st.winded && st.breath > 0.35) st.winded = false; }
     Snd.heartbeat(st.holding && !st.winded);
     st.kickX *= Math.exp(-rdt * 7); st.kickY *= Math.exp(-rdt * 7);
     st.shake = Math.max(0, st.shake - rdt * 60); st.flashT -= rdt; st.hurtT = Math.max(0, st.hurtT - rdt * 0.9);
     if (st.cycT > 0) st.cycT -= rdt;
+    if (st.camCd > 0) st.camCd -= rdt;
+    if (st.shutT > 0) st.shutT -= rdt;
+    if (st.pol) { st.pol.t += rdt; if (st.pol.t > 3.6) st.pol = null; }
+    if (st.cam) { st.camAT -= rdt; if (st.camAT <= 0) { st.camAT = 0.12; st.camA = assess(camView()); } }
+    if (!Game.S.tutC && st.t > 16 && st.tipT <= 0 && !st.over && !st.cam) {
+      Game.S.tutC = 1; Game.save();
+      tip('Press V to raise your camera. A photograph pays gold and goes in your Lodge album, and a trophy photographed before the shot is worth 25% more.', 9);
+    }
     if (st.autoR > 0) { st.autoR -= rdt; if (st.autoR <= 0) startReload(); }
     if (st.reloadT > 0) { st.reloadT -= rdt; if (st.reloadT <= 0) { st.ammo = st.w.mag; hudAmmo(); } else if (!st._rl) { st._rl = 1; hudAmmo(); } } else st._rl = 0;
     if (st.callCd > 0) st.callCd -= dt;
@@ -967,6 +978,7 @@
       Snd.play('alert_rare', { vol: 1 }); if (u.snd) Snd.play(u.snd, { vol: 0.9, delay: 0.6 });
       banner('x', 'A ONE-OF-A-KIND CREATURE', (Game.S.best[u.id] ? u.name : 'Something that exists only once') + ' has been sighted!', 5);
       st.time += 12;
+      tip('Photograph it before you shoot: press V. A one-of-a-kind can only ever be photographed alive.', 8);
     }
     if (st.glintT >= 0 && st.dur - st.time >= st.glintT && !st.over) {
       st.glintT = -1;
@@ -989,7 +1001,7 @@
     const sec = Math.ceil(st.time);
     if (sec !== st._sec) { st._sec = sec; $('h-clock').textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); $('h-clock').classList.toggle('low', sec <= 15); }
     $('h-time').style.width = clamp(st.time / st.dur, 0, 1) * 100 + '%';
-    $('h-breath').style.opacity = st.scoped ? 1 : 0;
+    $('h-breath').style.opacity = st.scoped || st.cam ? 1 : 0;
     $('h-breath').firstChild.style.width = st.breath * 100 + '%';
     $('h-breath').classList.toggle('winded', st.winded);
     // aim tag
@@ -1096,7 +1108,7 @@
         c.globalAlpha = cr.alpha * (0.42 - 0.24 * hgt); c.drawImage(shadowSprite(), cr.x + L[0] * 40 - w2 / 2, gy - w2 * 0.07, w2, w2 * 0.14); c.globalAlpha = cr.alpha;
       }
     }
-    const glow = def.glow || (def.rar === 'x' ? '#ffd76a' : def.rar === 'l' ? '#d9a8ff' : (lens && def.rar === 'r' && st.optic) ? '#55aaff' : null);
+    const glow = def.glow || (def.rar === 'x' ? '#ffd76a' : def.rar === 'l' ? '#d9a8ff' : (lens && !camDraw && def.rar === 'r' && st.optic) ? '#55aaff' : null);
     if (glow && !dying) {
       const r = big * 0.66, cy = g.top + g.h * 0.5, pulse = 0.3 + 0.1 * Math.sin(cr.t * 3);
       c.globalCompositeOperation = 'lighter'; c.globalAlpha = cr.alpha * pulse;
@@ -1131,7 +1143,7 @@
       c.drawImage(glowSprite(HAZE[zone.fx] || '#b9b4a8'), cr.x - g.w * 0.66, g.baseY - g.h * 0.16, g.w * 1.32, g.h * 0.3);
       c.restore();
     }
-    if (lens && !dying && Game.knows(def.id)) {       // the kill spot, once you have read its page
+    if (lens && !camDraw && !dying && Game.knows(def.id)) {       // the kill spot, once you have read its page
       const v = spot(cr, g, 1), r = v.r * (1 + 0.07 * Math.sin(st.t * 6)), lw = 2.2 * pr / (zoomF() * k);
       c.save(); c.translate(v.x, v.y); c.globalAlpha = 0.9 * cr.alpha;
       for (let pass = 0; pass < 2; pass++) {
@@ -1263,6 +1275,8 @@
     const a = aimPt();
     if (kc) {
       const bh = Hh * 0.085 * kce; c.fillStyle = '#000'; c.fillRect(0, 0, W, bh); c.fillRect(0, Hh - bh, W, bh);
+    } else if (st.cam) {
+      drawCamera(c);
     } else if (st.scoped) {
       const R = Math.min(W, Hh) * 0.27, Z = zoomF(), lx = st.sx, ly = st.sy;
       c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, 0, W, Hh);
@@ -1271,6 +1285,7 @@
       c.translate(lx, ly); c.scale(Z, Z); c.translate(-a.x, -a.y);
       c.transform(k, 0, 0, k, -camX * k, -camY * k);
       const lcx = a.x / k + camX, lcy = a.y / k + camY, lr = R / (Z * k) + 4;
+      lensZ = Z;
       drawScene(c, true, { x0: lcx - lr, y0: lcy - lr, x1: lcx + lr, y1: lcy + lr });
       c.restore();
       // lens dressing
@@ -1299,20 +1314,228 @@
       c.fillStyle = 'rgba(255,80,60,0.9)'; c.beginPath(); c.arc(0, 0, 1.8 * pr, 0, 6.3); c.fill(); c.restore();
     }
     if (st.flashT > 0) { c.fillStyle = 'rgba(255,240,210,' + (st.flashT / 0.07 * 0.16).toFixed(3) + ')'; c.fillRect(0, 0, W, Hh); }
+    drawPolaroid(c);
     if (st.hurtT > 0) {
       const g = c.createRadialGradient(W / 2, Hh / 2, Hh * 0.2, W / 2, Hh / 2, W * 0.7);
       g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(1, 'rgba(160,0,0,' + (st.hurtT * 0.75).toFixed(3) + ')'); c.fillStyle = g; c.fillRect(0, 0, W, Hh);
     }
     if (st.over) { c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(0, 0, W, Hh); }
     // position the DOM helpers that follow the scope
-    const tag = $('h-tag'), br = $('h-breath'), R2 = Math.min(W, Hh) * 0.27 / pr;
+    const tag = $('h-tag'), br = $('h-breath'), R2 = (st.cam ? camBox().h / 2 : Math.min(W, Hh) * 0.27) / pr;
     const above = st.sy / pr - R2 - 84 > 56;
     tag.style.left = st.sx / pr + 'px'; tag.style.top = (above ? st.sy / pr - R2 - 84 : st.sy / pr + R2 + 22) + 'px';
     br.style.left = st.sx / pr + 'px'; br.style.top = (st.sy / pr - R2 - 16) + 'px';
   }
 
+  /* ------------------------------------------------------------ the camera */
+  const camBox = () => { const w = Math.min(W * 0.46, Hh * 0.62 * 1.5); return { w, h: w / 1.5 }; };
+  function camView() {                              // the piece of the land the viewfinder shows
+    const a = aimPt(), b = camBox(), hw = b.w / 2 / (st.cz * k), hh = b.h / 2 / (st.cz * k);
+    const x = clamp(a.x / k + camX, hw, BW - hw), y = clamp(a.y / k + camY, hh, BH - hh);
+    return { x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh };
+  }
+  function assess(v) {                              // what the frame holds, and how good a picture it would make
+    const fa = (v.x1 - v.x0) * (v.y1 - v.y0), mx = (v.x0 + v.x1) / 2, my = (v.y0 + v.y1) / 2; let best = null;
+    for (const c of st.cr) {
+      if (c.state === 'dying' || c.dead) continue;
+      const g = geom(c), w = g.w * turnW(c), l = c.x - w / 2, t = g.top, b = c.def.mv === 's' ? Math.min(t + g.h, g.baseY) : t + g.h;
+      if (b - t < 2 || w < 2) continue;
+      const ix = Math.min(l + w, v.x1) - Math.max(l, v.x0), iy = Math.min(b, v.y1) - Math.max(t, v.y0);
+      if (ix <= 0 || iy <= 0) continue;
+      let body = 0, inb = 0, seen = 0; const ld = layer(c);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) {
+        const x = l + w * (i + 0.5) / 8, y = t + (b - t) * (j + 0.5) / 6;
+        if (!hitTest(c, x, y)) continue;
+        body++;
+        if (x < v.x0 || x > v.x1 || y < v.y0 || y > v.y1) continue;
+        inb++;
+        const blk = propAt(x, y); if (!blk || blk.d <= ld) seen++;      // scenery nearer than the animal hides it
+      }
+      if (!body || !inb) continue;
+      const inF = inb / body, vis = seen / inb, far = farA(c), area = ix * iy / fa;
+      const off = Math.hypot((l + w / 2 - mx) / (v.x1 - v.x0), ((t + b) / 2 - my) / (v.y1 - v.y0));
+      let q = 100 * (0.6 * Math.min(1, Math.pow(area / 0.2, 0.6)) + 0.12 * clamp(1 - off * 2.2, 0, 1) + 0.16 * vis + 0.12 * inF) * (0.5 + 0.5 * far);
+      if (inF < 0.6) q *= 0.75;
+      q *= 1 - 0.3 * clamp(P.amp, 0, 1);            // a walking photographer blurs the plate
+      const tag = c.state === 'charge' ? 'Charging' : c.state === 'flee' || c.state === 'retreat' ? 'In flight' : c.def.mv === 'f' ? 'On the wing' : c.state === 'idle' ? 'At rest' : 'Undisturbed';
+      if (tag === 'Charging') q += 12; else if (tag === 'In flight') q -= 4; else q += 5;
+      const pres = area * inF * vis * far * (1 + 'gurlx'.indexOf(c.def.rar) * 0.7);
+      const why = far <= 0.3 ? 'Lost in the haze: get closer' : area < 0.012 ? 'Too small in the frame: get closer or zoom in' : vis < 0.5 ? 'Hidden behind cover: wait for a clear view' : 'Only part of it is in frame: zoom out';
+      if (!best || pres > best.pres) best = { c, q: clamp(Math.round(q), 1, 100), pres, tag, why, ok: inF * vis >= 0.3 && area >= 0.012 && far > 0.3 };
+    }
+    return best;
+  }
+  /* a plate holds no pixels, only what is needed to print the view again, so photographs survive in the save and work when the game is run from a file */
+  const PKEYS = ['id', 'x', 'd', 'yy', 't', 'fi', 'pf', 'xf', 'turnT', 'vf', 'vdir', 'state', 'alpha', 'sizeF', 'grow', 'rise', 'rot', 'sq', 'lift', 'drop'];
+  function plate(v) {
+    const r3 = n => Math.round(n * 1000) / 1000, cr = [], wx = [];
+    for (const c of st.cr) {
+      const g = geom(c), big = Math.max(g.w, g.h) * 1.3;
+      if (g.left - big > v.x1 || g.left + g.w + big < v.x0 || g.top - big > v.y1 || g.top + g.h + big < v.y0) continue;
+      const o = {};
+      for (const key of PKEYS) { const val = c[key]; if (typeof val === 'number') { if (isFinite(val)) o[key] = r3(val); } else if (val != null) o[key] = val; }
+      cr.push(o);
+    }
+    for (const p of st.wx) if (wx.length < 48 && p.x > v.x0 - 30 && p.x < v.x1 + 30 && p.y > v.y0 - 30 && p.y < v.y1 + 30)
+      wx.push({ x: Math.round(p.x), y: Math.round(p.y), ph: Math.round(p.ph * 100) / 100, s: Math.round(p.s * 100) / 100 });
+    return { z: zone.id, seed: P.seed, px: r3(P.x), pz: r3(P.z), cb: r3(Cb), t: r3(st.t), v: [r3(v.x0), r3(v.y0), r3(v.x1), r3(v.y1)], cr, wx };
+  }
+  const photoG = {}, photoP = {};
+  function paintPhoto(cvs, rec) {                    // print a plate onto a canvas; its pictures must already be loaded
+    const z = D.ZONES.find(q => q.id === rec.z); if (!z) return false;
+    const keep = [zone, bgImg, WZ, Cg, Cb, yH, st, cells, plist, plistKey, gtex, pimg, pimgZone, lensZ, camDraw, P.x, P.z, P.seed, patCx];
+    const c = cvs.getContext('2d'), w = cvs.width, h = cvs.height;
+    c.save();
+    try {
+      zone = z; bgImg = img('assets/bg/' + z.id + '.jpg');
+      Cg = (z.yNear - z.yFar) * BH / (1 - z.sFar); yH = z.yNear * BH - Cg; Cb = rec.cb || Cg;
+      WZ = (window.PROPS && window.PROPS.zones[z.id]) || null;
+      if (WZ) for (const L of [WZ.trees, WZ.under]) if (L && !L.tot) L.tot = L.kinds.reduce((a, q) => a + q[1], 0);
+      P.x = rec.px; P.z = rec.pz; P.seed = rec.seed;
+      cells = [new Map(), new Map()]; plist = null; plistKey = '';
+      gtex = photoG[z.id] || (photoG[z.id] = {}); pimg = photoP[z.id] || (photoP[z.id] = {}); pimgZone = z.id;
+      st = { t: rec.t, fx: [], fl: [], wx: rec.wx || [], glint: null, light: 0, optic: false,
+        cr: rec.cr.filter(o => D.C[o.id]).map(o => Object.assign({ alpha: 1, sq: 1, rot: 0, lift: 0, drop: 0, grow: 1, rise: 1, sizeF: 1, turnT: 1, xf: 0, t: 0, vf: 1, vdir: 1 }, o, { def: D.C[o.id], an: AN(o.id) })) };
+      const v = { x0: rec.v[0], y0: rec.v[1], x1: rec.v[2], y1: rec.v[3] }, sc = w / (v.x1 - v.x0);
+      patCx = c; lensZ = sc / (k || 1); camDraw = true;
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.fillStyle = '#1c1a17'; c.fillRect(0, 0, w, h);
+      c.setTransform(sc, 0, 0, sc, -v.x0 * sc, -v.y0 * sc);
+      drawScene(c, true, v);
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.filter = 'none';
+      const vg = c.createRadialGradient(w / 2, h / 2, h * 0.45, w / 2, h / 2, w * 0.72);
+      vg.addColorStop(0, 'rgba(20,10,0,0)'); vg.addColorStop(1, 'rgba(20,10,0,0.42)'); c.fillStyle = vg; c.fillRect(0, 0, w, h);
+      c.fillStyle = 'rgba(255,214,150,0.07)'; c.fillRect(0, 0, w, h);    // a little warmth, like a print
+    } finally {
+      [zone, bgImg, WZ, Cg, Cb, yH, st, cells, plist, plistKey, gtex, pimg, pimgZone, lensZ, camDraw, P.x, P.z, P.seed, patCx] = keep;
+      c.restore();
+    }
+    return true;
+  }
+  const pcache = new Map(), pq = []; let pqOn = false;
+  function pump() {
+    const t0 = performance.now();
+    while (pq.length && performance.now() - t0 < 14) {
+      const j = pq.shift(); if (!j.cvs.isConnected) continue;          // its page has gone
+      try {
+        if (!paintPhoto(j.cvs, j.rec)) continue;
+        const cp = document.createElement('canvas'); cp.width = j.cvs.width; cp.height = j.cvs.height; cp.getContext('2d').drawImage(j.cvs, 0, 0);
+        pcache.set(j.key, cp); if (pcache.size > 220) pcache.delete(pcache.keys().next().value);
+      } catch (e) { /* leave the frame dark */ }
+    }
+    if (pq.length) setTimeout(pump, 0); else pqOn = false;
+  }
+  Hunt.photo = function (cvs, rec) {                 // print a stored photograph as soon as its pictures have loaded
+    if (!cvs || !rec || !rec.cr) return;
+    const key = rec.z + rec.seed + ':' + rec.t + ':' + rec.v.join(',') + ':' + cvs.width, hit = pcache.get(key);
+    if (hit) { cvs.getContext('2d').drawImage(hit, 0, 0); return; }
+    const wz = window.PROPS && window.PROPS.zones[rec.z];
+    const ims = ['assets/bg/' + rec.z + '.jpg'].concat(wz ? ['assets/g/' + rec.z + '.jpg'].concat(wz.all.map(q => 'assets/p/' + q + '.webp')) : [])
+      .concat(rec.cr.map(o => (AN(o.id) ? 'assets/a/' : 'assets/c/') + o.id + '.webp')).map(img);
+    let left = ims.length, done = false;
+    const go = () => { if (done) return; done = true; pq.push({ cvs, rec, key }); if (!pqOn) { pqOn = true; setTimeout(pump, 0); } };
+    const one = () => { if (--left <= 0) go(); };
+    ims.forEach(i => { if (i.complete) one(); else { i.addEventListener('load', one, { once: true }); i.addEventListener('error', one, { once: true }); } });
+    setTimeout(go, 15000);
+  };
+  const starTxt = n => '★★★'.slice(0, n) + '☆☆☆'.slice(0, 3 - n);
+  function snap() {
+    if (!st || st.over || st.kc || st.camCd > 0) return;
+    if (st.film <= 0) { Snd.play('click', { vol: 0.5 }); tip('Out of film. You carry eight exposures a hunt.', 3); return; }
+    st.film--; st.camCd = 0.65; st.shutT = 0.2; Snd.shutter();
+    const v = camView(), A = assess(v), rec = plate(v);
+    const pc = document.createElement('canvas'); pc.width = 420; pc.height = 280;
+    try { paintPhoto(pc, rec); } catch (e) { /* the print here is only a preview */ }
+    if (!A || !A.ok) {
+      st.pol = { cv: pc, t: 0, title: A ? 'No clear subject' : 'Nothing in frame', sub: A ? A.why : 'One exposure wasted' };
+      return;
+    }
+    const c = A.c, def = c.def, R = D.RAR[def.rar], stars = A.q >= 85 ? 3 : A.q >= 62 ? 2 : 1;
+    const out = Game.recordPhoto(def.id, { q: A.q, s: stars, tag: A.tag, z: zone.id, r: rec });
+    c.photo = Math.max(c.photo || 0, A.q);
+    st.pics.push({ id: def.id, q: A.q, s: stars, tag: A.tag, gold: out.gold, ren: out.ren, first: out.first, better: out.better, r: rec });
+    st.gold += out.gold; st.ren += out.ren; hudBag();
+    st.pol = { cv: pc, t: 0, title: def.name, sub: starTxt(stars) + '  ·  ' + (out.first ? 'New for the album' : out.better ? 'Better than the one on file' : 'Already on file') +
+      (out.gold ? '  ·  +' + out.gold.toLocaleString() + 'g' : '') };
+    const g = geom(c);
+    if (out.gold) { floatTxt(c.x, g.top - 10, '+' + out.gold.toLocaleString() + ' gold', '#ffe07a', 24); Snd.play('coin', { vol: 0.45, delay: 0.25 }); }
+    if (out.ren) floatTxt(c.x, g.top - 40, '+' + out.ren.toLocaleString() + ' renown', R.color, 22);
+    if (out.first || out.better) {
+      const el = document.createElement('div'); el.className = 'fd'; el.style.borderColor = R.color;
+      el.innerHTML = '<img src="assets/c/' + def.id + '.webp"><span><b style="color:' + R.color + '">' + def.name + '</b><br><em class="ph">PHOTO</em> ' + starTxt(stars) +
+        (out.gold ? ' +' + out.gold.toLocaleString() + 'g' : '') + '</span>';
+      const f = $('h-feed'); f.prepend(el); while (f.children.length > 5) f.removeChild(f.lastChild);
+      setTimeout(() => el.classList.add('out'), 6000); setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 6800);
+    }
+    if (out.first && def.rar === 'x') {
+      Snd.play('fanfare_rare', { vol: 0.9 });
+      banner('x', 'ONE OF A KIND, ON FILM', def.name + '  ·  the photograph will hang in your Hall of Legends', 4.5);
+    } else if (out.first && def.rar === 'l') {
+      Snd.play('fanfare_rare', { vol: 0.6, rate: 1.12 });
+      banner('l', 'A LEGEND ON FILM', def.name + '  ·  added to your photo album', 3.4);
+    }
+    tip('On film. Take this one now and the trophy counts as documented: +25% gold.', 5, 'doc');
+  }
+  function drawCamera(c) {
+    const b = camBox(), v = camView();
+    const lx = clamp(st.sx, b.w / 2 + 12 * pr, W - b.w / 2 - 12 * pr), ly = clamp(st.sy, b.h / 2 + 16 * pr, Hh - b.h / 2 - 16 * pr);
+    const x0 = lx - b.w / 2, y0 = ly - b.h / 2, sc = b.w / (v.x1 - v.x0);
+    c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, 0, W, Hh);
+    c.save(); c.beginPath(); c.rect(x0, y0, b.w, b.h); c.clip();
+    c.fillStyle = '#111'; c.fillRect(x0, y0, b.w, b.h);
+    c.translate(x0, y0); c.scale(sc, sc); c.translate(-v.x0, -v.y0);
+    lensZ = sc / k; camDraw = true;
+    try { drawScene(c, true, v); } finally { camDraw = false; }
+    c.restore();
+    if (st.shutT > 0) { c.fillStyle = 'rgba(255,255,255,' + (st.shutT / 0.2 * 0.9).toFixed(3) + ')'; c.fillRect(x0, y0, b.w, b.h); }
+    c.save(); c.translate(x0, y0);
+    c.strokeStyle = '#0b0b0b'; c.lineWidth = 10 * pr; c.strokeRect(-5 * pr, -5 * pr, b.w + 10 * pr, b.h + 10 * pr);
+    c.strokeStyle = 'rgba(190,170,120,0.6)'; c.lineWidth = 1.5 * pr; c.strokeRect(-10.5 * pr, -10.5 * pr, b.w + 21 * pr, b.h + 21 * pr);
+    const A = st.camA, good = !!(A && A.ok && st.film), col = good ? (A.q >= 85 ? '#8fe07a' : A.q >= 62 ? '#ffd24a' : '#ffffff') : 'rgba(255,255,255,0.75)';
+    c.strokeStyle = col; c.lineWidth = 2 * pr; c.shadowColor = '#000'; c.shadowBlur = 3;
+    const m = 14 * pr, L = 26 * pr; c.beginPath();
+    for (const q of [[m, m, 1, 1], [b.w - m, m, -1, 1], [m, b.h - m, 1, -1], [b.w - m, b.h - m, -1, -1]]) { c.moveTo(q[0] + q[2] * L, q[1]); c.lineTo(q[0], q[1]); c.lineTo(q[0], q[1] + q[3] * L); }
+    c.moveTo(b.w / 2 - 9 * pr, b.h / 2); c.lineTo(b.w / 2 + 9 * pr, b.h / 2); c.moveTo(b.w / 2, b.h / 2 - 9 * pr); c.lineTo(b.w / 2, b.h / 2 + 9 * pr);
+    c.stroke();
+    c.font = '700 ' + 12 * pr + 'px Georgia,serif'; c.fillStyle = '#fff'; c.textBaseline = 'alphabetic';
+    c.textAlign = 'left'; c.fillText(st.cz.toFixed(1) + '×', m + 5 * pr, m + 17 * pr);
+    c.textAlign = 'right'; c.fillStyle = st.film ? '#fff' : '#ff6a50'; c.fillText('FILM ' + st.film + ' / 8', b.w - m - 5 * pr, m + 17 * pr);
+    c.textAlign = 'center'; c.font = '700 ' + 14.5 * pr + 'px "Palatino Linotype","Book Antiqua",Georgia,serif';
+    let msg, mc = '#fff';
+    if (!st.film) { msg = 'Out of film'; mc = '#ff6a50'; }
+    else if (!A) msg = 'Nothing in frame';
+    else if (!A.ok) msg = A.why;
+    else {
+      const d = A.c.def, on = Game.S.photos[d.id];
+      msg = (Game.knows(d.id) || on ? d.name : 'Unknown species') + '  ·  ' + starTxt(A.q >= 85 ? 3 : A.q >= 62 ? 2 : 1) + '  ·  ' + (!on ? 'new for the album' : A.q > on.q ? 'better than the one on file' : 'already on file');
+      mc = col;
+    }
+    c.shadowBlur = 0; const sg = c.createLinearGradient(0, b.h - 62 * pr, 0, b.h);          // the information strip along the bottom of the finder
+    sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(0.45, 'rgba(0,0,0,0.62)'); sg.addColorStop(1, 'rgba(0,0,0,0.8)'); c.fillStyle = sg; c.fillRect(0, b.h - 62 * pr, b.w, 62 * pr);
+    c.fillStyle = mc; c.fillText(msg, b.w / 2, b.h - 26 * pr, b.w - 90 * pr);
+    c.font = 11.5 * pr + 'px Georgia,serif'; c.fillStyle = 'rgba(255,255,255,0.7)';
+    c.fillText('Click: shutter   ·   Wheel: zoom   ·   Shift: steady   ·   V: put the camera away', b.w / 2, b.h - 9 * pr, b.w - 90 * pr);
+    c.restore();
+  }
+  function drawPolaroid(c) {                         // the print that slides in after the shutter
+    const p = st.pol; if (!p) return;
+    const e = 1 - Math.pow(1 - clamp(p.t / 0.28, 0, 1), 3), out = clamp((3.6 - p.t) / 0.4, 0, 1);
+    const w = 250 * pr, h = w / 1.5, pad = 9 * pr, fw = w + pad * 2, x = -fw + (fw + 24 * pr) * e, y = Hh * 0.24;
+    c.save(); c.globalAlpha = out; c.translate(x, y); c.rotate(-0.03);
+    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 16 * pr; c.fillStyle = '#efe9da'; c.fillRect(0, 0, fw, h + pad * 2 + 46 * pr); c.shadowBlur = 0; c.shadowColor = 'transparent';
+    c.drawImage(p.cv, pad, pad, w, h);
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.fillStyle = '#2a2018'; c.font = '700 ' + 14 * pr + 'px "Palatino Linotype","Book Antiqua",Georgia,serif'; c.fillText(p.title, pad + w / 2, pad + h + 20 * pr, w);
+    c.fillStyle = '#5a4a36'; c.font = 11.5 * pr + 'px Georgia,serif'; c.fillText(p.sub, pad + w / 2, pad + h + 38 * pr, w);
+    c.restore();
+  }
+
   /* ------------------------------------------------------------ input */
-  function setScope(on) { if (!st || st.over) return; st.scoped = on; document.body.classList.toggle('scoped', on); }
+  function setScope(on) { if (!st || st.over) return; st.scoped = on; if (on) st.cam = false; document.body.classList.toggle('scoped', st.scoped || st.cam); }
+  function setCam(on) {
+    if (!st || st.over) return; st.cam = on; if (on) { st.scoped = false; st.camAT = 0; }
+    document.body.classList.toggle('scoped', st.scoped || st.cam);
+    if (on) tip('Camera up. Frame the creature, zoom with the wheel, click for the shutter. Closer, centred and unhidden makes a better print.', 6, 'cam');
+  }
   function switchWeapon(i) {
     const w = D.WEAPONS[i]; if (!w || !st || st.over || w === st.w) return;
     if (!Game.ownsWeapon(w.id)) { tip('You do not own the ' + w.name + ' yet — buy it in the Armory.', 3); return; }
@@ -1320,7 +1543,7 @@
     $('h-wname').textContent = w.name; $('h-wimg').src = 'assets/w/' + w.id + '.jpg'; hudAmmo();
   }
   Hunt.pause = function (p) {
-    if (!st || st.over) return; st.paused = p; $('h-pause').classList.toggle('hidden', !p); if (p) setScope(false); lastT = performance.now();
+    if (!st || st.over) return; st.paused = p; $('h-pause').classList.toggle('hidden', !p); if (p) { setScope(false); setCam(false); } lastT = performance.now();
   };
   Hunt.leave = function () { if (!st) return; st.paused = false; $('h-pause').classList.add('hidden'); finish(); };
 
@@ -1330,10 +1553,10 @@
     if (!Hunt.active || !st || st.paused) return;
     if (e.target.closest && e.target.closest('#h-pause')) return;
     Snd.init();
-    if (e.button === 0) fire(); else if (e.button === 2) setScope(!st.scoped);
+    if (e.button === 0) { if (st.cam) snap(); else fire(); } else if (e.button === 2) setScope(!st.scoped);
     e.preventDefault();
   });
-  window.addEventListener('wheel', e => { if (!Hunt.active || !st || st.paused) return; st.zf = clamp(st.zf - Math.sign(e.deltaY) * 0.08, 0.55, 1); }, { passive: true });
+  window.addEventListener('wheel', e => { if (!Hunt.active || !st || st.paused) return; if (st.cam) st.cz = clamp(st.cz * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 1.2, 5); else st.zf = clamp(st.zf - Math.sign(e.deltaY) * 0.08, 0.55, 1); }, { passive: true });
   window.addEventListener('contextmenu', e => { if (Hunt.active) e.preventDefault(); });
   window.addEventListener('keydown', e => {
     const key = e.key.toLowerCase(); keys[key] = true;
@@ -1341,12 +1564,13 @@
     if (key === ' ') { setScope(!st.scoped); e.preventDefault(); }
     else if (key === 'r') startReload();
     else if (key === 'q') useCall();
+    else if (key === 'v') { if (!st.paused) setCam(!st.cam); }
     else if (key === 'escape') Hunt.pause(!st.paused);
     else if (key >= '1' && key <= '6') switchWeapon(+key - 1);
     else if (key === 'shift' || key === 'tab') e.preventDefault();
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { for (const q in keys) keys[q] = false; });
-  Hunt._dbg = () => ({ st, zone, geom, spawn, kill, draw, fire, spot, hitTest, applyHit, tick: dt => { update(dt, dt); draw(); }, camX: () => camX, camY: () => camY, k: () => k,
+  Hunt._dbg = () => ({ st, zone, snap, assess, camView, plate, paintPhoto, setCam, setScope, geom, spawn, kill, draw, fire, spot, hitTest, applyHit, tick: dt => { update(dt, dt); draw(); }, camX: () => camX, camY: () => camY, k: () => k,
     P, keys, shiftWorld, visibleProps, propAt, propBox, layer, world: () => ({ Cg, Cb, yH, WZ }), move: (dx, dz) => { shiftWorld(dx, dz); P.x += dx; P.z += dz; } });
 })();

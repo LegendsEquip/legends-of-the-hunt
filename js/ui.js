@@ -13,7 +13,7 @@
   function fresh(j) {
     const s = { v: 2, gold: 0, renown: 0, weapons: ['22'], weapon: '22', gear: [], relics: [], zones: ['pines'], best: {}, uniq: {},
       hunts: {}, pityU: {}, pityR: {}, tut: 0, judge: !!j, stats: { shots: 0, hits: 0, earned: 0, hunts: 0 },
-      man: {}, sites: {}, rat: j ? 99 : 3, pos: null };
+      man: {}, sites: {}, rat: j ? 99 : 3, pos: null, photos: {} };
     if (j) {
       s.gold = 250000; s.renown = 22000; s.weapons = D.WEAPONS.map(w => w.id); s.weapon = 'lance';
       s.gear = D.GEAR.map(g => g.id); s.relics = D.RELICS.map(r => r.id); s.zones = D.ZONES.map(z => z.id);
@@ -26,7 +26,7 @@
   function loadSlot(j) {
     judge = j; S = read(j ? JKEY : KEY);
     if (!S || S.v !== 2) S = fresh(j);
-    S.man = S.man || {}; S.sites = S.sites || {}; if (S.rat == null) S.rat = j ? 99 : 3;
+    S.man = S.man || {}; S.sites = S.sites || {}; S.photos = S.photos || {}; if (S.rat == null) S.rat = j ? 99 : 3;
     Game.S = S; fogR = {}; fogInit = false; tokPos = null;
   }
   Game.has = id => S.gear.indexOf(id) >= 0 || S.relics.indexOf(id) >= 0;
@@ -45,6 +45,25 @@
     if (D.C[id].rar === 'x') S.uniq[id] = Date.now();
     Game.save();
   };
+  /* photographs: a first print of a species pays, and so does a better one; renown only for creatures of legend */
+  const photoVal = (c, q) => c.gold * (c.rar === 'x' ? 0.08 : 0.15) * (0.5 + q / 100);
+  Game.recordPhoto = function (id, p) {
+    const c = D.C[id], R = D.RAR[c.rar], old = S.photos[id], first = !old, better = !!old && p.q > old.q;
+    const rb = c.rar === 'x' ? 750 : Math.round(R.renown * 0.5);
+    let gold = 0, ren = 0;
+    if (first || better) {
+      gold = Math.max(first ? 5 : 0, Math.round((photoVal(c, p.q) - (old ? photoVal(c, old.q) : 0)) / 5) * 5);
+      ren = Math.max(0, Math.round(rb * (p.s - (old ? old.s : 0)) / 3));
+      S.photos[id] = { q: p.q, s: Math.max(p.s, old ? old.s : 0), tag: p.tag, z: p.z, t: Date.now(), n: (old ? old.n : 0) + 1, hn: S.stats.hunts + 1,
+        pre: old ? old.pre : !S.best[id], r: p.r };
+    } else old.n++;
+    S.gold += gold; S.renown += ren; S.stats.earned += gold; S.stats.photos = (S.stats.photos || 0) + 1;
+    Game.save();
+    return { gold, ren, first, better };
+  };
+  const stars = n => '<i>' + '★★★'.slice(0, n) + '</i>' + '☆☆☆'.slice(0, 3 - n);
+  const photoCount = () => D.CL.filter(c => S.photos[c.id]).length;
+  function paintPrints(root) { root.querySelectorAll('canvas[data-print]').forEach(cv => { const p = S.photos[cv.dataset.print]; if (p) Hunt.photo(cv, p.r); }); }
   Game.giveRelic = function (id) { if (S.relics.indexOf(id) < 0) S.relics.push(id); Game.save(); };
   const counts = () => {
     let m = 0, g = 0, u = 0;
@@ -113,6 +132,7 @@
       '<div><b>Look</b><span>Move the mouse. Push it to the screen edges to turn your head. Trees and rocks hide game and stop bullets, so move for a clear line.</span></div>' +
       '<div><b>Scope</b><span>Right-click or Space raises your scope; the mouse wheel zooms it. Hold Shift to hold your breath and steady the crosshair.</span></div>' +
       '<div><b>Fire</b><span>Left-click. R reloads, 1–6 swaps weapons.</span></div>' +
+      '<div><b>Camera</b><span>Press V to raise your camera, wheel to zoom, click for the shutter. Every species you photograph goes in your Lodge album and pays gold. A trophy photographed before the shot is worth 25% more, and a one-of-a-kind can only ever be photographed alive.</span></div>' +
       '<div><b>Kill shot</b><span>Every creature has <u>one kill spot</u>, usually the head, sometimes the heart or stranger. Hit it and the animal drops on the spot for a bonus. Anything else only wounds it, and wounded animals run or charge.</span></div>' +
       '<div><b>Field Manual</b><span>Explore the World Map. Search the cabins, ruins and standing stones for manual pages. Once you hold a creature’s page, its kill spot is ringed in red in your scope.</span></div>' +
       '<div><b>Know your quarry</b><span><i style="color:#b9b29c">Common game</i> pays a little gold but earns <u>no</u> Mythic Renown. <i style="color:#5fd08a">Uncommon</i>, <i style="color:#55aaff">Rare</i> and <i style="color:#c98bff">Legendary</i> creatures build your renown and unlock new lands.</span></div>' +
@@ -340,18 +360,31 @@
     Game.save();
     show('map'); renderMap();
     const myth = res.bag.filter(b => D.C[b.id].rar !== 'g'), game = res.bag.length - myth.length;
+    const pm = {};                                   // the hunt's photographs, best print of each species
+    (res.pics || []).forEach(p => {
+      const e = pm[p.id] || (pm[p.id] = { id: p.id, q: -1, gold: 0, ren: 0, first: false });
+      e.gold += p.gold; e.ren += p.ren; e.first = e.first || p.first;
+      if (p.q > e.q) { e.q = p.q; e.s = p.s; e.tag = p.tag; e.r = p.r; }
+    });
+    const pics = Object.keys(pm).map(q => pm[q]).sort((a, b) => 'gurlx'.indexOf(D.C[b.id].rar) - 'gurlx'.indexOf(D.C[a.id].rar) || b.q - a.q);
+    const pcards = pics.map((p, i) => {
+      const c = D.C[p.id], R = D.RAR[c.rar];
+      return '<div class="pc r-' + c.rar + '"><div class="mat"><canvas width="300" height="200" data-pic="' + i + '"></canvas></div><div class="rn" style="color:' + R.color + '">' + c.name + '</div>' +
+        '<div class="rs">' + stars(p.s) + ' · ' + p.tag + '</div><div class="rg">' + (p.gold || p.ren ? '+' + fmt(p.gold) + 'g' + (p.ren ? ' · +' + fmt(p.ren) + '★' : '') : 'already on file') + '</div>' +
+        (p.first ? '<div class="tags"><em class="new">NEW</em></div>' : '') + '</div>';
+    }).join('');
     let cards = res.bag.slice().sort((a, b) => 'gurlx'.indexOf(D.C[b.id].rar) - 'gurlx'.indexOf(D.C[a.id].rar) || b.gold - a.gold).map(b => {
       const c = D.C[b.id], R = D.RAR[c.rar];
       return '<div class="rc r-' + c.rar + '"><div class="rimg"><img src="assets/c/' + c.id + '.webp" alt=""></div><div class="rn" style="color:' + R.color + '">' + c.name + '</div>' +
         '<div class="rs">' + R.short + ' · score ' + b.score + '</div><div class="rg">+' + fmt(b.gold) + 'g' + (b.ren ? ' · +' + fmt(b.ren) + '★' : '') + '</div>' +
-        '<div class="tags">' + (b.first ? '<em class="new">NEW</em>' : '') + (b.crit ? '<em class="crit">KILL SHOT</em>' : '') + (b.record ? '<em class="rec">RECORD</em>' : '') + '</div></div>';
+        '<div class="tags">' + (b.first ? '<em class="new">NEW</em>' : '') + (b.crit ? '<em class="crit">KILL SHOT</em>' : '') + (b.record ? '<em class="rec">RECORD</em>' : '') + (b.doc ? '<em class="doc">ON FILM</em>' : '') + '</div></div>';
     }).join('');
     if (!cards) cards = '<div class="empty">You came back empty-handed. The creatures of ' + z.name + ' live to be rumoured another day.</div>';
     let notes = '';
     if (after.i > before.i) { notes += '<div class="note rankup"><b>Promoted!</b> You are now a <u>' + after.name + '</u>.</div>'; setTimeout(() => Snd.play('unlock', { vol: 0.9 }), 500); }
     if (res.relic) notes += '<div class="note relic"><img src="assets/i/' + res.relic + '.webp" alt=""><div><b>Relic found — ' + D.R[res.relic].name + '</b>' + D.R[res.relic].desc + '</div></div>';
-    if (res.uniqueSeen && u && !S.uniq[u.id]) notes += '<div class="note warn"><b>It got away.</b> The one-of-a-kind creature of ' + z.name + ' slipped back into legend… for now.</div>';
-    if (game && !myth.length) notes += '<div class="note"><b>Only common game today.</b> Gold in your pocket, but no Mythic Renown — only creatures of legend count toward your rank.</div>';
+    if (res.uniqueSeen && u && !S.uniq[u.id]) notes += '<div class="note warn"><b>It got away.</b> The one-of-a-kind creature of ' + z.name + ' slipped back into legend… for now.' + (S.photos[u.id] ? ' Its photograph hangs in your Hall of Legends.' : '') + '</div>';
+    if (game && !myth.length && !res.ren) notes += '<div class="note"><b>Only common game today.</b> Gold in your pocket, but no Mythic Renown — only creatures of legend count toward your rank.</div>';
     D.ZONES.forEach(q => { if (S.zones.indexOf(q.id) < 0 && S.renown >= q.need && S.renown - res.ren < q.need) notes += '<div class="note good"><b>New land!</b> Your renown now qualifies you for a <u>' + q.name + '</u> hunting license.</div>'; });
     const left = D.ZONES.some(q => S.zones.indexOf(q.id) >= 0 && !siteDone(q.id, 3));
     if (gotRat && left) notes += '<div class="note"><b>+1 ration.</b> You carry ' + S.rat + '. Spend one on the World Map to search a site for Field Manual pages.</div>';
@@ -365,9 +398,11 @@
       '<div><span class="star"></span><b>' + fmt(res.ren) + '</b><small>mythic renown</small></div>' +
       '<div><b>' + myth.length + '</b><small>mythical trophies</small></div>' +
       '<div><b>' + game + '</b><small>common game<br>(no renown)</small></div>' +
+      (pics.length ? '<div><b>' + pics.length + '</b><small>species<br>photographed</small></div>' : '') +
       '<div><b>' + acc + '%</b><small>accuracy</small></div></div>' +
-      notes + '<div class="res-cards">' + cards + '</div>' +
+      notes + (pics.length ? '<div class="res-sub">Photographs</div><div class="res-pics">' + pcards + '</div><div class="res-sub">Trophies</div>' : '') + '<div class="res-cards">' + cards + '</div>' +
       '<div class="m-btns"><button class="btn gold" id="b-again">Hunt Again</button><button class="btn" data-close>World Map</button><button class="btn" data-go="lodge">Trophy Lodge</button><button class="btn" data-go="armory">Armory</button></div>', 'wide');
+    document.querySelectorAll('#modal-box canvas[data-pic]').forEach(cv => Hunt.photo(cv, pics[+cv.dataset.pic].r));
     Snd.play('page', { vol: 0.7 });
   };
 
@@ -378,6 +413,27 @@
       '<div class="wood"><img src="assets/c/' + c.id + '.webp" alt="" loading="lazy"></div>' +
       '<div class="brass"><b>' + (b ? c.name : '? ? ?') + '</b><small>' + (b ? (c.rar === 'x' ? 'The only one' : '×' + b.k + ' · best ' + b.s) : R.name) + '</small></div></div>';
   }
+  function frame(c, big) {                         // a framed photograph, or the empty frame waiting for one
+    const p = S.photos[c.id], R = D.RAR[c.rar];
+    if (!p) {
+      const gone = c.rar === 'x' && S.uniq[c.id];
+      return '<div class="frame nop r-' + c.rar + (gone ? ' gone' : '') + '"><div class="mat"><span>' + (gone ? 'Gone forever.<br>Never photographed.' : 'No photograph yet') + '</span></div>' +
+        '<div class="cap"><b>' + (Game.knows(c.id) ? c.name : '? ? ?') + '</b><small>' + R.name + '</small></div></div>';
+    }
+    return '<div class="frame r-' + c.rar + '" data-ph="' + c.id + '"><div class="mat"><canvas width="' + (big ? 420 : 300) + '" height="' + (big ? 280 : 200) + '" data-print="' + c.id + '"></canvas></div>' +
+      '<div class="cap"><b>' + c.name + '</b><small>' + stars(p.s) + ' · ' + p.tag + '</small></div></div>';
+  }
+  function photoCard(id) {
+    const c = D.C[id], p = S.photos[id]; if (!p) return;
+    const R = D.RAR[c.rar], z = zoneOf(c.zone);
+    const note = c.rar === 'x' ? (S.uniq[id] ? 'The only photograph of it that will ever exist. It was taken before the shot.' : 'One of a kind, and still out there.')
+      : S.best[id] ? (p.pre ? 'Photographed before one was ever brought home.' : 'On file beside the mount.') : 'Photographed in the wild. None has been brought home yet.';
+    modal('<div class="pcard r-' + c.rar + '"><div class="mat"><canvas width="900" height="600" data-print="' + id + '"></canvas></div>' +
+      '<div class="pc-cap"><div><small style="color:' + R.color + '">' + R.name + ' · ' + z.name + '</small><h2>' + c.name + '</h2></div>' +
+      '<div class="pc-meta"><b>' + stars(p.s) + '</b><span>' + p.tag + ' · print quality ' + p.q + '</span><span>Hunt ' + p.hn + ' · ' + new Date(p.t).toLocaleDateString() + ' · ' + p.n + (p.n === 1 ? ' exposure' : ' exposures') + '</span></div></div>' +
+      '<p class="pc-note">' + note + '</p><div class="m-btns"><button class="btn gold" data-close>Close</button></div></div>', 'card photo');
+    paintPrints($('modal-box'));
+  }
   function renderLodge() {
     topbar('topbar-lodge', 'Trophy Lodge');
     const c = counts();
@@ -385,11 +441,13 @@
       '<div class="ls x"><b>' + c.u + '<i>/' + D.UNIQUE_TOTAL + '</i></b><span>One-of-a-Kind legends</span></div>' +
       '<div class="ls"><b>' + c.m + '<i>/' + D.MYTHIC_TOTAL + '</i></b><span>Mythical species</span></div>' +
       '<div class="ls g"><b>' + c.g + '<i>/' + D.GAME_TOTAL + '</i></b><span>Common game <em>(does not count toward rank)</em></span></div>' +
+      '<div class="ls"><b>' + photoCount() + '<i>/' + D.CL.length + '</i></b><span>Species photographed</span></div>' +
       '<div class="ls"><b>' + fmt(S.stats.earned) + '</b><span>Lifetime gold</span></div>' +
       '<div class="ls"><b>' + (S.stats.shots ? Math.round(S.stats.hits / S.stats.shots * 100) : 0) + '%</b><span>Career accuracy</span></div>';
     let t = '<button class="tab' + (lodgeTab === 'legends' ? ' on' : '') + '" data-tab="legends">★ Hall of Legends</button>';
     D.ZONES.forEach(z => { const f = z.list.filter(q => S.best[q.id]).length; t += '<button class="tab' + (lodgeTab === z.id ? ' on' : '') + '" data-tab="' + z.id + '">' + z.name + ' <i>' + f + '/' + z.list.length + '</i></button>'; });
     t += '<button class="tab guide' + (lodgeTab === 'guide' ? ' on' : '') + '" data-tab="guide">Field Manual <i>' + manCount() + '/' + D.CL.length + '</i></button>';
+    t += '<button class="tab alb' + (lodgeTab === 'album' ? ' on' : '') + '" data-tab="album">Photo Album <i>' + photoCount() + '/' + D.CL.length + '</i></button>';
     $('lodge-tabs').innerHTML = t;
     let h = '';
     if (lodgeTab === 'guide') {
@@ -399,8 +457,15 @@
         h += '<div class="hall-title sub">' + z.name + ' <em>— ' + kn + ' of ' + z.list.length + ' pages</em></div><div class="mp-grid">' +
           z.list.map(q => Game.knows(q.id) ? manPage(q) : manMissing(q)).join('') + '</div>';
       });
+    } else if (lodgeTab === 'album') {
+      h += '<div class="hall-title">The Photo Album — a record of everything you have found</div><p class="guide-intro">Press <b>V</b> on a hunt to raise your camera. Every species you photograph is recorded here, whether or not you ever bring one home, and a closer, clearer print replaces the one on file. One-of-a-kind creatures can only be photographed alive.</p>';
+      D.ZONES.forEach(z => {
+        const n = z.list.filter(q => S.photos[q.id]).length, ls = z.list.slice().sort((a, b) => 'gurlx'.indexOf(b.rar) - 'gurlx'.indexOf(a.rar));
+        h += '<div class="hall-title sub">' + z.name + ' <em>— ' + n + ' of ' + z.list.length + ' photographed</em></div><div class="album">' + ls.map(q => frame(q)).join('') + '</div>';
+      });
     } else if (lodgeTab === 'legends') {
       h += '<div class="hall-title">The Nine — each exists only once in all the world</div><div class="hall">' + D.CL.filter(q => q.rar === 'x').map(q => plaque(q, true)).join('') + '</div>' +
+        '<div class="hall-title sub">Photographs of the Nine <em>— taken alive, or never</em></div><div class="album big">' + D.CL.filter(q => q.rar === 'x').map(q => frame(q, true)).join('') + '</div>' +
         '<div class="hall-title sub">Legendary trophies</div><div class="hall">' + D.CL.filter(q => q.rar === 'l').map(q => plaque(q)).join('') + '</div>';
     } else {
       const z = D.ZONES.find(q => q.id === lodgeTab);
@@ -408,7 +473,7 @@
       h += '<div class="hall-title">' + z.name + ' — creatures of legend</div><div class="hall">' + myth.map(q => plaque(q, q.rar === 'x')).join('') + '</div>' +
         '<div class="hall-title sub">Common game <em>— pays gold, earns no renown</em></div><div class="hall">' + z.list.filter(q => q.rar === 'g').map(q => plaque(q)).join('') + '</div>';
     }
-    $('lodge-grid').innerHTML = h; $('lodge-grid').scrollTop = 0;
+    $('lodge-grid').innerHTML = h; $('lodge-grid').scrollTop = 0; paintPrints($('lodge-grid'));
   }
   function creatureCard(id) {
     const c = D.C[id], b = S.best[id], R = D.RAR[c.rar], z = D.ZONES.find(q => q.id === c.zone);
@@ -420,14 +485,14 @@
         '<p>' + (pg ? 'You have read about it, but never brought one home. It lives in <b>' + z.name + '</b>.' : 'An undiscovered species of <b>' + z.name + '</b>. Bring one home to learn its name.') + '</p>' + mk +
         '<ul><li>Hide: <b>Tier ' + c.tier + '</b> — needs the ' + D.WEAPONS[c.tier - 1].name + ' or better</li>' +
         (c.req ? '<li>Will not appear without <b>' + D.R[c.req].name + '</b></li>' : '') + (c.spirit ? '<li>A spirit — ordinary rounds pass through</li>' : '') + (c.were ? '<li>Regenerates from anything but silver</li>' : '') + '</ul>' +
-        '<div class="m-btns"><button class="btn gold" data-close>Close</button></div></div></div>', 'card');
+        '<div class="m-btns">' + (S.photos[id] ? '<button class="btn" data-ph="' + id + '">Photograph</button>' : '') + '<button class="btn gold" data-close>Close</button></div></div></div>', 'card');
       return;
     }
     modal('<div class="cc r-' + c.rar + '"><div class="cc-img wood"><img src="assets/c/' + id + '.webp" alt=""></div><div class="cc-txt"><small style="color:' + R.color + '">' + R.name + ' · ' + z.name + '</small><h2>' + c.name + '</h2>' +
       '<p class="lore">“' + c.lore + '”</p>' +
       '<div class="cc-stats"><div><b>' + (c.rar === 'x' ? '1 of 1' : '×' + b.k) + '</b><small>taken</small></div><div><b>' + b.s + '</b><small>best trophy score</small></div><div><b>' + fmt(c.gold) + '</b><small>base bounty</small></div><div><b>Tier ' + c.tier + '</b><small>hide</small></div></div>' +
       mk + (c.rar === 'g' ? '<p class="fine">Common game. Good eating, but it does not count toward Mythic Renown.</p>' : c.rar === 'x' ? '<p class="fine gold">One of a kind. There will never be another.</p>' : '<p class="fine">Earns ' + R.renown + ' Mythic Renown per trophy.</p>') +
-      '<div class="m-btns"><button class="btn gold" data-close>Close</button></div></div></div>', 'card');
+      '<div class="m-btns">' + (S.photos[id] ? '<button class="btn" data-ph="' + id + '">Photograph</button>' : '') + '<button class="btn gold" data-close>Close</button></div></div></div>', 'card');
   }
 
   /* ------------------------------------------------------------ armory */
@@ -466,7 +531,7 @@
 
   /* ------------------------------------------------------------ events */
   document.addEventListener('click', e => {
-    const t = e.target.closest('button, .pin, .chip, .plaque, .mp[data-cr], [data-close], [data-go]'); if (!t) return;
+    const t = e.target.closest('button, .pin, .chip, .plaque, .frame[data-ph], .mp[data-cr], [data-close], [data-go]'); if (!t) return;
     Snd.init();
     if (t.id === 'b-continue') { Snd.ui(); fadeTo(() => go('map')); }
     else if (t.id === 'b-new') {
@@ -487,6 +552,7 @@
     else if (t.dataset.site) { const a = t.dataset.site.split(':'); openSite(a[0], +a[1]); }
     else if (t.dataset.zone) { curZone = t.dataset.zone; Snd.ui(); const z = zoneOf(curZone); S.pos = [z.pin[0] - 0.042, z.pin[1] - 0.006]; Game.save(); renderMap(); }
     else if (t.dataset.tab) { lodgeTab = t.dataset.tab; Snd.ui(); renderLodge(); }
+    else if (t.dataset.ph) { Snd.ui(); photoCard(t.dataset.ph); }
     else if (t.dataset.cr) { Snd.ui(); creatureCard(t.dataset.cr); }
     else if (t.dataset.equip) { S.weapon = t.dataset.equip; Game.save(); Snd.play('reload', { vol: 0.7 }); renderArmory(); }
     else if (t.dataset.buyw) buyWeapon(t.dataset.buyw);
