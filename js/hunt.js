@@ -68,6 +68,14 @@
     else stride = (g.w * 0.6 + g.h * 0.75) / 2;
     return stride / c.an.dur;
   }
+  /* per land: shadow lean, shadow depth (negative falls toward the hunter), shadow strength, haze colour, haze strength, sky-light colour */
+  const LIGHT = {
+    pines: [0.55, -0.32, 0.36, '#c4d2cb', 0.42, '#fff0c8'], fae: [-0.5, -0.3, 0.34, '#cfe0a0', 0.26, '#fff3b0'], bayou: [-0.25, -0.18, 0.24, '#566c78', 0.4, '#9fb4d8'],
+    mesa: [0.9, -0.3, 0.36, '#d49a6c', 0.34, '#ffc890'], olympus: [0.36, -0.17, 0.36, '#dfe8dc', 0.3, '#fff6dc'], loch: [0.1, -0.1, 0.22, '#aab3ba', 0.46, '#dfe6ee'],
+    frost: [-0.2, -0.12, 0.22, '#b4c6ea', 0.36, '#bfd8ff'], coast: [0, -0.34, 0.34, '#dccba6', 0.34, '#ffd9a0'], ember: [-0.6, -0.25, 0.3, '#6b2a20', 0.42, '#ff7a40']
+  };
+  const turnW = c => (c.turnT < 1 && c.state !== 'dying') ? 1 - 0.62 * Math.sin(Math.PI * c.turnT) : 1;   // how narrow a turning body looks
+  const turnP = (c, u) => (c.turnT < 1 && c.state !== 'dying') ? 1 + 0.08 * Math.sin(Math.PI * c.turnT) * (1 - 2 * u) : 1;   // the near end of a turning body looms larger
   const HAZE = { embers: '#5a463c', rain: '#cdd5da', snow: '#ffffff', dust: '#d9b48c', swamp: '#9fb08a', spray: '#e6edf2' };
 
   /* ------------------------------------------------------------ setup */
@@ -266,8 +274,10 @@
     else if (def.mv === 's') { c.d = rnd(0.15, 0.9); c.x = rnd(350, BW - 350); c.rise = 0; c.state = 'rise'; c.life = rnd(16, 24); c.dir = Math.random() < 0.5 ? 1 : -1; }
     else if (def.mv === 'p') { c.d = rnd(0.35, 0.95); c.x = rnd(300, BW - 300); c.grow = 0.01; c.state = 'grow'; c.life = rnd(20, 28); }
     else c.d = big ? rnd(0.15, 0.75) : rnd(0.04, 1);
+    c.dLo = big ? 0.15 : 0.04; c.dHi = big ? 0.75 : 1;
+    c.vd = (def.mv === 'g' && def.rar !== 'x') ? rnd(0.015, 0.045) * (Math.random() < 0.5 ? -1 : 1) : 0;   // walks a diagonal, not a flat line
     if (def.rar === 'x') { c.life = 48; c.d = def.mv === 'f' ? 0.7 : def.mv === 's' ? 0.5 : 0.55; if (def.mv === 's') c.life = 40; c.sizeF = 1.1; c.score = Math.round(rnd(88, 100)); }
-    c.face = c.dir;
+    c.vdir = c.dir; c.vf = c.dir; c.turnT = 1;
     st.cr.push(c);
     if (def.rar === 'l' && !o.quiet) { Snd.play('alert_rare', { vol: 0.8 }); banner('l', 'Legendary creature nearby', Game.S.best[def.id] ? def.name : 'Something enormous is moving out there…', 3.2); if (def.snd) Snd.play(def.snd, { vol: 0.55, delay: 0.7 }); }
     else if (def.rar === 'r' && def.snd && Math.random() < 0.5) Snd.play(def.snd, { vol: 0.3 });
@@ -303,15 +313,17 @@
     }
     if (def.mv === 'f') r *= 1.3;
     r = Math.max(r, 7);
-    return { x: c.dir > 0 ? g.left + (1 - u) * g.w : g.left + u * g.w, y: g.top + v * g.h, r, special: !!z };
+    const P = def.mv === 'f' ? g.top + g.h / 2 : g.top + g.h;
+    return { x: c.x + ((c.vf > 0 ? 1 - u : u) - 0.5) * g.w * turnW(c), y: P + (g.top + v * g.h - P) * turnP(c, u), r, special: !!z };
   }
 
   function hitTest(c, bx, by) {
     if (c.state === 'dying') return null;
     const g = geom(c), a = c.an;
     if (c.def.mv === 's' && by > g.baseY + 2) return null;
-    let u = (bx - g.left) / g.w, v = (by - g.top) / g.h;
-    if (c.dir > 0) u = 1 - u;
+    let u = 0.5 + (bx - c.x) / (g.w * turnW(c)), v = (by - g.top) / g.h;
+    if (c.vf > 0) u = 1 - u;
+    if (c.turnT < 1) { const P = c.def.mv === 'f' ? g.top + g.h / 2 : g.top + g.h; v = ((by - P) / turnP(c, u) + P - g.top) / g.h; }
     // a little forgiveness for tiny / distant targets
     const pad = g.w < 60 ? 0.05 : 0.012;
     let hit = false;
@@ -369,14 +381,17 @@
     if (c.xf > 0) c.xf = Math.max(0, c.xf - dt);
     const lyre = Game.has('r_lyre');
     if (c.state === 'dying') { stepDying(c, dt); return; }
-    c.face += clamp(c.dir - c.face, -dt * 7, dt * 7);
+    if (c.dir !== c.vdir) { c.vdir = c.dir; c.turnT = c.turnT < 1 ? 1 - c.turnT : 0; }          // start (or reverse) a turn
+    if (c.turnT < 1) c.turnT = Math.min(1, c.turnT + dt / (c.state === 'flee' || c.state === 'charge' ? 0.36 : 0.62));
+    c.vf = c.turnT >= 0.5 ? c.vdir : -c.vdir;
+    const tg = c.turnT < 1 ? (c.turnT < 0.5 ? 0 : (c.turnT - 0.5) * 2) : 1;                      // no ground covered until it has come round
     if (c.react > 0) { c.react -= dt; if (c.react <= 0 && c.next) { c.state = c.next; c.next = null; if (c.still) { c.still = false; c.pf = a.stand; c.xf = 0.2; c.ph = (a.rest + 0.01) / a.n; } } }
     const s = def.mv === 'f' ? lerp(0.34, 0.8, c.d) : z.sFar + (1 - z.sFar) * Math.min(1, c.d);
     c.life -= dt;
     if (def.mv === 's') {
       if (c.state === 'rise') { c.rise = Math.min(0.97, c.rise + dt * 0.55); if (c.rise >= 0.97) c.state = 'walk'; if (c.age < dt * 1.5) { Snd.play('splash', { vol: 0.7 }); ripple(c); } }
       else if (c.state === 'flee' || c.life <= 0) { c.rise -= dt * (c.state === 'flee' ? 1.1 : 0.5); if (c.rise <= 0) c.dead = true; }
-      else { c.x += c.dir * def.spd * dt; if (c.x < 300 || c.x > BW - 300) c.dir *= -1; }
+      else { c.x += c.dir * def.spd * dt * tg; if (c.x < 300 || c.x > BW - 300) c.dir *= -1; }
       if (Math.random() < dt * 1.2) ripple(c);
       advance(c, dt, c.state === 'flee' ? 1.6 : 1);
       return;
@@ -402,9 +417,8 @@
       if (c.still) { sp = 0; rate = 0; }
       if (!a) c.rot *= 0.9;
       if (c.idleT <= 0 && (c.still || !walker)) {
-        c.state = 'walk';
-        if (c.turn) { c.dir *= -1; c.turn = 0; }
-        if (c.still) { c.still = false; c.pf = a.stand; c.xf = 0.2; c.ph = (a.rest + 0.01) / a.n; }
+        if (c.turn) { c.dir *= -1; c.turn = 0; c.idleT = 0.5; }                       // comes round on the spot before it sets off
+        else { c.state = 'walk'; if (c.still) { c.still = false; c.pf = a.stand; c.xf = 0.2; c.ph = (a.rest + 0.01) / a.n; } }
       }
     } else if (c.state === 'walk') {
       sp = go(1, 1.3);
@@ -417,7 +431,7 @@
       const tx = camX + viewW / 2;
       c.d += dt * (def.mv === 'f' ? 0.36 : 0.32) * (lyre ? 0.7 : 1) * (Game.has('r_gleipnir') ? 0.85 : 1);
       c.x += clamp(tx - c.x, -1, 1) * Math.min(Math.abs(tx - c.x), 260 * dt);
-      c.dir = tx > c.x + 30 ? 1 : tx < c.x - 30 ? -1 : c.dir;
+      c.dir = tx > c.x + 80 ? 1 : tx < c.x - 80 ? -1 : c.dir;
       if (def.mv === 'f') c.yy = lerp(c.yy, BH * 0.5, dt * 1.2);
       rate = 1.6; sp = 0;
       if (c.d >= 1.42) maul(c);
@@ -426,7 +440,12 @@
       if (c.d <= 0.55) { c.state = (def.rar === 'x' || def.rar === 'l') ? 'walk' : 'flee'; }
     }
     if (def.mv === 'h') sp *= 0.7 + 0.6 * Math.sin(c.t * 3.1);
+    sp *= tg; if (walker && tg < 1) rate *= 0.3 + 0.7 * tg;
     c.x += c.dir * sp * dt;
+    if (def.mv === 'g' && sp > 0) {                                                             // drift nearer or farther; the frightened run for the horizon
+      c.d += (c.state === 'flee' ? -0.07 : c.vd) * dt;
+      if (c.d < c.dLo) { c.d = c.dLo; c.vd = Math.abs(c.vd); } else if (c.d > c.dHi) { c.d = c.dHi; c.vd = -Math.abs(c.vd); }
+    }
     advance(c, dt, rate);
     if (!a && def.mv === 'g' && (sp > 0 || c.state === 'charge') && Math.random() < dt * 10) {          // the few that glide kick up haze
       const g = geom(c);
@@ -774,19 +793,68 @@
     }
     return shadowC;
   }
+  /* the current frame, lit for this land (shade under the body, sky light on top, haze with distance), plus its outline for the cast shadow */
+  function bake(cr, src, sx, sy, sw, sh, a) {
+    const def = cr.def, L = LIGHT[zone.id] || LIGHT.pines, plain = !!(def.spirit || def.glow || def.mv === 's');
+    const hz = plain ? 0 : Math.round((1 - clamp(cr.d, 0, 1)) * 10), key = cr.fi * 32 + hz;
+    if (cr.bk === key) return;
+    cr.bk = key;
+    if (!cr.cv) {
+      cr.cv = document.createElement('canvas'); cr.cv.width = sw; cr.cv.height = sh; cr.cx = cr.cv.getContext('2d');
+      const q = 112 / Math.max(sw, sh); cr.sv = document.createElement('canvas'); cr.sv.width = Math.max(8, Math.round(sw * q)); cr.sv.height = Math.max(8, Math.round(sh * q)); cr.sx = cr.sv.getContext('2d');
+    }
+    const x = cr.cx; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, sw, sh); x.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+    if (!plain) {
+      x.globalCompositeOperation = 'source-atop';
+      const y0 = a ? a.ay * sh : 0, hh = a ? a.ah * sh : sh;
+      if (def.mv !== 'f') { const g1 = x.createLinearGradient(0, y0 + hh * 0.45, 0, y0 + hh); g1.addColorStop(0, 'rgba(8,6,12,0)'); g1.addColorStop(1, 'rgba(8,6,12,0.3)'); x.fillStyle = g1; x.fillRect(0, y0 + hh * 0.45, sw, hh * 0.55 + 2); }
+      const g2 = x.createLinearGradient(0, y0, 0, y0 + hh * 0.5); g2.addColorStop(0, hexA(L[5], 0.17)); g2.addColorStop(1, hexA(L[5], 0)); x.fillStyle = g2; x.fillRect(0, y0, sw, hh * 0.5);
+      if (hz) { x.fillStyle = hexA(L[3], L[4] * hz / 10); x.fillRect(0, 0, sw, sh); }
+      x.globalCompositeOperation = 'source-over';
+    }
+    const q = cr.sx, w2 = cr.sv.width, h2 = cr.sv.height;
+    q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, w2, h2); q.drawImage(src, sx, sy, sw, sh, 0, 0, w2, h2);
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = '#000'; q.fillRect(0, 0, w2, h2);
+  }
+  /* draw a sprite; pz > 0 swings the head end toward the camera, in perspective */
+  function blit(c, src, ox, oy, w, h, pz, ax, aw) {
+    if (!pz) { c.drawImage(src, ox, oy, w, h); return; }
+    const N = 32, sw = src.width, sh = src.height;
+    for (let i = 0; i < N; i++) {
+      const x0 = Math.round(sw * i / N), x1 = Math.round(sw * (i + 1) / N), f = 1 + pz * (1 - 2 * ((i + 0.5) / N - ax) / aw);
+      c.drawImage(src, x0, 0, x1 - x0, sh, ox + w * i / N, oy * f, w / N + 0.7, h * f);
+    }
+  }
   function drawCreature(c, cr, lens, view) {
     const def = cr.def, a = cr.an, mv = def.mv, dying = cr.state === 'dying';
     const sheet = a ? img('assets/a/' + cr.id + '.webp') : null, im = img('assets/c/' + cr.id + '.webp');
     const useA = !!a && ok(sheet); if (!useA && !ok(im)) return;
     const g = geom(cr), big = Math.max(g.w, g.h);
-    if (g.left - big * 0.9 > view.x1 || g.left + g.w + big * 0.9 < view.x0 || g.top - big * 0.9 > view.y1 || g.top + g.h + big * 0.9 < view.y0) return;
+    if (g.left - big * 1.2 > view.x1 || g.left + g.w + big * 1.2 < view.x0 || g.top - big * 0.9 > view.y1 || g.top + g.h + big * 0.9 < view.y0) return;
+    const L = LIGHT[zone.id] || LIGHT.pines, f = cr.fi;
+    if (useA) bake(cr, sheet, (f % a.cols) * a.cw, Math.floor(f / a.cols) * a.ch, a.cw, a.ch, a); else bake(cr, im, 0, 0, im.naturalWidth, im.naturalHeight, null);
+    const T = cr.turnT, turning = T < 1 && !dying, sn = turning ? Math.sin(Math.PI * T) : 0, ws = 1 - 0.62 * sn, pz = 0.08 * sn;
+    const oy = mv === 'f' ? -g.h / 2 : -g.h;
+    let ox, o2, cw, ch;
+    if (useA) { cw = g.w / a.aw; ch = g.h / a.ah; ox = -g.w / 2 - a.ax * cw; o2 = oy - a.ay * ch; } else { cw = g.w; ch = g.h; ox = -g.w / 2; o2 = oy; }
     c.save();
     c.globalAlpha = cr.alpha;
     if ((mv === 'g' || mv === 'h' || mv === 'p') && !dying) {
-      const sh = Math.max(5, g.w * 0.13);
-      c.globalAlpha = cr.alpha * (mv === 'h' ? 0.4 : 0.8);
-      c.drawImage(shadowSprite(), cr.x - g.w * 0.46, g.baseY - sh * 0.5 + 1, g.w * 0.92, sh);
+      const sh = Math.max(4, g.w * 0.1);
+      c.globalAlpha = cr.alpha * (mv === 'h' ? 0.35 : 0.5);
+      c.drawImage(shadowSprite(), cr.x - g.w * 0.4 * ws, g.baseY - sh * 0.5 + 1, g.w * 0.8 * ws, sh);
+      if (mv !== 'h' && !def.spirit) {                 // the animal's own outline, thrown across the ground away from the light
+        const lean = zone.id === 'coast' ? (cr.x - BW * 0.72) / BW * 1.5 : L[0];
+        c.save(); c.globalAlpha = cr.alpha * L[2]; c.translate(cr.x, g.baseY); c.transform(-cr.vf * ws, 0, -lean, L[1], 0, 0);
+        c.drawImage(cr.sv, ox, o2, cw, ch); c.restore();
+      }
       c.globalAlpha = cr.alpha;
+    } else if (mv === 'f' && !dying && !def.spirit) {   // a soft shadow on the ground far below gives a flyer its height
+      const gy = lerp(zone.yFar, zone.yNear, clamp(cr.d, 0, 1)) * BH;
+      if (gy > g.top + g.h) {
+        const hgt = clamp((gy - cr.yy) / 500, 0, 1), w2 = g.w * (0.75 - 0.3 * hgt);
+        c.globalAlpha = cr.alpha * (0.42 - 0.24 * hgt); c.drawImage(shadowSprite(), cr.x + L[0] * 40 - w2 / 2, gy - w2 * 0.07, w2, w2 * 0.14); c.globalAlpha = cr.alpha;
+      }
     }
     const glow = def.glow || (def.rar === 'x' ? '#ffd76a' : def.rar === 'l' ? '#d9a8ff' : (lens && def.rar === 'r' && st.optic) ? '#55aaff' : null);
     if (glow && !dying) {
@@ -800,21 +868,23 @@
     else if (dying && cr.drop) { c.beginPath(); c.rect(cr.x - big * 1.5, g.baseY - big * 2.5, big * 3, big * 2.5 + 1); c.clip(); }
     const py = mv === 'f' ? g.top + g.h / 2 : g.top + g.h;
     c.translate(cr.x, py - (dying ? cr.lift * g.w - cr.drop : 0));
-    let fx = -cr.face; if (Math.abs(fx) < 0.1) fx = fx < 0 ? -0.1 : 0.1;
-    c.scale(fx, 1);
-    if (cr.rot) c.rotate(cr.rot);
-    if (cr.sq !== 1) c.scale(1, cr.sq);
     if (def.spirit) c.globalAlpha = cr.alpha * (0.75 + 0.2 * Math.sin(cr.t * 2));
     if (cr.flash > 0) c.filter = 'brightness(2.3)';
-    const oy = mv === 'f' ? -g.h / 2 : -g.h;
-    if (useA) {
-      const cw = g.w / a.aw, ch = g.h / a.ah, ox = -g.w / 2 - a.ax * cw, o2 = oy - a.ay * ch, f = cr.fi;
-      c.drawImage(sheet, (f % a.cols) * a.cw, Math.floor(f / a.cols) * a.ch, a.cw, a.ch, ox, o2, cw, ch);
-      if (cr.xf > 0 && cr.pf !== f) {                 // blend out of the last pose
+    // a turn: the body narrows as it comes round toward the camera, and the far-facing view takes over at the narrowest point
+    const b = turning ? clamp((T - 0.44) / 0.12, 0, 1) : 1, base = c.globalAlpha;
+    const passes = !turning ? [[cr.vf, 1]] : b <= 0 ? [[-cr.vdir, 1]] : b >= 1 ? [[cr.vdir, 1]] : [[-cr.vdir, b < 0.5 ? 1 : 2 * (1 - b)], [cr.vdir, b < 0.5 ? 2 * b : 1]];
+    for (let i = 0; i < passes.length; i++) {
+      c.save(); c.globalAlpha = base * passes[i][1];
+      c.scale(-passes[i][0] * ws, 1);
+      if (cr.rot) c.rotate(cr.rot);
+      if (cr.sq !== 1) c.scale(1, cr.sq);
+      blit(c, cr.cv, ox, o2, cw, ch, pz, useA ? a.ax : 0, useA ? a.aw : 1);
+      if (useA && !pz && cr.xf > 0 && cr.pf !== f) {     // blend out of the last pose
         const p = cr.pf; c.globalAlpha *= cr.xf / 0.2;
         c.drawImage(sheet, (p % a.cols) * a.cw, Math.floor(p / a.cols) * a.ch, a.cw, a.ch, ox, o2, cw, ch);
       }
-    } else c.drawImage(im, -g.w / 2, oy, g.w, g.h);
+      c.restore();
+    }
     c.restore();
     if (!a && mv === 'g' && !dying) {                 // ground haze around the feet of the few that glide
       c.save(); c.globalAlpha = cr.alpha * 0.85;
