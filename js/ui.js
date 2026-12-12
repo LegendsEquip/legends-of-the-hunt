@@ -13,7 +13,7 @@
   function fresh(j) {
     const s = { v: 2, gold: 0, renown: 0, weapons: ['22'], weapon: '22', gear: [], relics: [], zones: ['pines'], best: {}, uniq: {},
       hunts: {}, pityU: {}, pityR: {}, tut: 0, judge: !!j, stats: { shots: 0, hits: 0, earned: 0, hunts: 0 },
-      man: {}, sites: {}, rat: j ? 99 : 3, pos: null, photos: {} };
+      man: {}, sites: {}, rat: j ? 99 : 3, pos: null, photos: {}, wanted: {} };
     if (j) {
       s.gold = 250000; s.renown = 22000; s.weapons = D.WEAPONS.map(w => w.id); s.weapon = 'lance';
       s.gear = D.GEAR.map(g => g.id); s.relics = D.RELICS.map(r => r.id); s.zones = D.ZONES.map(z => z.id);
@@ -26,7 +26,7 @@
   function loadSlot(j) {
     judge = j; S = read(j ? JKEY : KEY);
     if (!S || S.v !== 2) S = fresh(j);
-    S.man = S.man || {}; S.sites = S.sites || {}; S.photos = S.photos || {}; if (S.rat == null) S.rat = j ? 99 : 3;
+    S.man = S.man || {}; S.sites = S.sites || {}; S.photos = S.photos || {}; S.wanted = S.wanted || {}; if (S.rat == null) S.rat = j ? 99 : 3;
     Game.S = S; fogR = {}; fogInit = false; tokPos = null;
   }
   Game.has = id => S.gear.indexOf(id) >= 0 || S.relics.indexOf(id) >= 0;
@@ -46,7 +46,7 @@
     Game.save();
   };
   /* photographs: a first print of a species pays, and so does a better one; renown only for creatures of legend */
-  const photoVal = (c, q) => c.gold * (c.rar === 'x' ? 0.08 : 0.15) * (0.5 + q / 100);
+  const photoVal = (c, q) => c.gold * (c.rar === 'x' ? 0.12 : 0.15) * (0.5 + q / 100);
   Game.recordPhoto = function (id, p) {
     const c = D.C[id], R = D.RAR[c.rar], old = S.photos[id], first = !old, better = !!old && p.q > old.q;
     const rb = c.rar === 'x' ? 750 : Math.round(R.renown * 0.5);
@@ -133,10 +133,11 @@
       '<div><b>Scope</b><span>Right-click or Space raises your scope; the mouse wheel zooms it. Hold Shift to hold your breath and steady the crosshair.</span></div>' +
       '<div><b>Fire</b><span>Left-click. R reloads, 1–6 swaps weapons.</span></div>' +
       '<div><b>Camera</b><span>Press V to raise your camera, wheel to zoom, click for the shutter. Every species you photograph goes in your Lodge album and pays gold. A trophy photographed before the shot is worth 25% more, and a one-of-a-kind can only ever be photographed alive.</span></div>' +
-      '<div><b>Kill shot</b><span>Every creature has <u>one kill spot</u>, usually the head, sometimes the heart or stranger. Hit it and the animal drops on the spot for a bonus. Anything else only wounds it, and wounded animals run or charge.</span></div>' +
+      '<div><b>Kill shot</b><span>Every creature has <u>one kill spot</u>, usually the head, sometimes the heart or stranger. Hit it and the animal drops on the spot for a bonus. Anything else only wounds it, and wounded animals run or charge. <u>One-of-a-kind creatures</u> are harder: their kill spot is much smaller, and no other hit does anything at all.</span></div>' +
       '<div><b>Field Manual</b><span>Explore the World Map. Search the cabins, ruins and standing stones for manual pages. Once you hold a creature’s page, its kill spot is ringed in red in your scope.</span></div>' +
+      '<div><b>Wanted posters</b><span>Every site you search has a Wanted poster for one creature of that land. Photograph it, travel back to the site and hand in the print for gold, renown and a ration.</span></div>' +
       '<div><b>Know your quarry</b><span><i style="color:#b9b29c">Common game</i> pays a little gold but earns <u>no</u> Mythic Renown. <i style="color:#5fd08a">Uncommon</i>, <i style="color:#55aaff">Rare</i> and <i style="color:#c98bff">Legendary</i> creatures build your renown and unlock new lands.</span></div>' +
-      '<div><b>One of a Kind</b><span>Each land hides a single <i style="color:#ffcf40">one-of-a-kind</i> legend. There is only one in the whole world — bag it for an enormous bounty and a golden plaque in your Lodge.</span></div>' +
+      '<div><b>One of a Kind</b><span>Each land hides a single <i style="color:#ffcf40">one-of-a-kind</i> legend. There is only one in the whole world — bag it for the richest bounty in the land and a golden plaque in your Lodge.</span></div>' +
       '<div><b>Upgrade</b><span>Tougher hides need heavier weapons from the Armory. Relics that glint on the ground unlock the creatures nothing else can touch.</span></div>' +
       '<div><b>Careful</b><span>Aggressive beasts charge when provoked. Drop them before they reach you or lose precious daylight.</span></div>' +
       '</div><div class="m-btns"><button class="btn gold" data-close>Got it</button></div>', 'narrow');
@@ -172,6 +173,55 @@
   const siteDone = (zid, k) => !!S.sites[zid + ':' + k];
   const siteVisible = (zid, k) => S.zones.indexOf(zid) >= 0 && (k === 0 || siteDone(zid, k - 1));
   const siteCost = k => (judge || k === 0) ? 0 : 1;
+  /* wanted posters: every searched site asks for a photograph of one creature of its land, and pays when you bring the print back */
+  const WANT_MULT = { g: 2.5, u: 1.5, r: 0.8, l: 0.4, x: 0.25 };
+  function wantedTarget(zid, k) {
+    const paid = S.wanted[zid + ':' + k]; if (paid) return D.C[paid.id];
+    const p = sitePages(zid, k);
+    if (k === 0) return p.reduce((a, b) => (b.gold > a.gold ? b : a));
+    const c = p[p.length - 1];
+    if (c.rar !== 'x' || !S.uniq[c.id] || S.photos[c.id]) return c;
+    const used = [1, 2].map(i => { const q = sitePages(zid, i); return q[q.length - 1]; });      // the unique is gone and was never photographed
+    const rest = zoneOf(zid).list.filter(q => q.rar !== 'g' && q.rar !== 'x' && used.indexOf(q) < 0).sort((a, b) => 'url'.indexOf(a.rar) - 'url'.indexOf(b.rar));
+    return rest[rest.length - 1] || used[1];
+  }
+  function wantedInfo(zid, k) {
+    const c = wantedTarget(zid, k), z = zoneOf(zid), key = zid + ':' + k, paid = S.wanted[key] || null, ph = S.photos[c.id] || null;
+    const need = (c.rar === 'g' || c.rar === 'x') ? 1 : 2;
+    const gold = Math.round(Math.max(50 * z.n * (k + 1), c.gold * WANT_MULT[c.rar]) / 5) * 5;
+    const ren = c.rar === 'x' ? 1500 : Math.round(D.RAR[c.rar].renown * 1.5 / 5) * 5;
+    return { c, z, k, key, name: SITES[zid][k][0], need, gold, bonus: Math.round(gold * 0.5 / 5) * 5, ren, paid, ph, ready: !paid && !!ph && ph.s >= need };
+  }
+  Game.wantedIn = zid => [0, 1, 2, 3].filter(k => siteDone(zid, k) && !S.wanted[zid + ':' + k]).map(k => wantedInfo(zid, k));
+  Game.wanted = function (id) {                       // the unpaid poster that asks for this species, if there is one
+    const c = D.C[id]; if (!c) return null;
+    return Game.wantedIn(c.zone).filter(w => w.c.id === id)[0] || null;
+  };
+  const wantedPaid = () => Object.keys(S.wanted).length;
+  const plainName = c => c.name.replace(/^The /, '').replace(/,.*$/, '');
+  function poster(w, paidNow) {
+    const c = w.c, R = D.RAR[c.rar], ph = w.ph;
+    let status;
+    if (w.paid) status = '<div class="w-st ok">Reward paid' + (paidNow ? ': +' + fmt(paidNow.gold) + ' gold' + (paidNow.ren ? ', +' + fmt(paidNow.ren) + ' renown' : '') + (judge ? '' : ', +1 ration') : '') + '. Your print is pinned up in its place.</div>';
+    else if (w.ready) status = '<div class="w-st ok">Your photograph will do' + (ph.s >= 3 ? ', and a ★★★ print earns the bonus.' : '. A ★★★ print would pay ' + fmt(w.bonus) + ' gold more.') + '</div>' +
+      '<button class="btn gold" data-claim="' + w.key + '">Hand in the photograph</button>';
+    else if (ph) status = '<div class="w-st">Your print is ' + stars(ph.s) + '. The poster asks for ' + stars(w.need) + ' or better: get closer and fill the frame.</div>';
+    else status = '<div class="w-st">No photograph yet. Find one in ' + w.z.name + ', press <b>V</b> for your camera, then bring the print back here.</div>';
+    return '<div class="wanted' + (w.paid ? ' paid' : w.ready ? ' due' : '') + '"><div class="w-pic' + (ph ? ' has' : '') + '">' +
+      (ph ? '<canvas data-print="' + c.id + '" width="360" height="240"></canvas>' : '<img src="assets/c/' + c.id + '.webp" alt="">') + (w.paid ? '<span class="w-stamp">Paid</span>' : '') + '</div>' +
+      '<div class="w-txt"><div class="w-h">Wanted <em>on film</em></div><div class="w-name">' + c.name + '</div>' +
+      '<div class="w-req">' + (w.need > 1 ? 'A clear photograph, ' + stars(w.need) + ' or better' : c.rar === 'x' ? 'Any photograph, taken alive' : 'Any photograph') + ' · ' + R.name + '</div>' +
+      '<div class="w-rew"><b>Reward</b> ' + fmt(w.gold) + ' gold' + (w.ren ? ' · ' + fmt(w.ren) + ' renown' : '') + ' · 1 ration<small>+' + fmt(w.bonus) + ' gold for a ★★★ print</small></div>' + status + '</div></div>';
+  }
+  function claimWanted(zid, k) {
+    if (!siteDone(zid, k)) return;
+    const w = wantedInfo(zid, k); if (!w.ready) return;
+    const gold = w.gold + (w.ph.s >= 3 ? w.bonus : 0);
+    S.wanted[w.key] = { id: w.c.id, t: Date.now(), gold, ren: w.ren, s: w.ph.s };
+    S.gold += gold; S.renown += w.ren; S.stats.earned += gold; if (!judge) S.rat++;
+    Game.save(); Snd.play('coin', { vol: 0.9 }); Snd.play('page', { vol: 0.7, delay: 0.2 }); if (w.ren) Snd.play('fanfare_rare', { vol: 0.5, rate: 1.12, delay: 0.3 });
+    renderMap(); siteModal(zid, k, 0, { gold, ren: w.ren });
+  }
   function reqLine(c) {
     const b = ['Tier ' + c.tier + ' hide · ' + D.WEAPONS[c.tier - 1].name + ' or heavier'];
     if (c.spirit) b.push('Spirit · needs the Fae-Sight Monocle or the Aether Lance');
@@ -181,22 +231,23 @@
   }
   function manPage(c, fresh) {                     // one page of the manual, with the kill spot ringed
     const sp = SPR[c.id], q = (window.MANZ && MANZ[c.id]) || c.hd, R = D.RAR[c.rar], m = MAN[c.id];
-    const bw = sp.w >= sp.h ? 124 : Math.round(124 * sp.w / sp.h), d = 2 * q[2] * Math.max(sp.w, sp.h) / sp.w * 100;
+    const ux = c.rar === 'x', bw = sp.w >= sp.h ? 124 : Math.round(124 * sp.w / sp.h), d = 2 * q[2] * Math.max(sp.w, sp.h) / sp.w * 100 * (ux ? 0.55 : 1);
     return '<div class="mp r-' + c.rar + (fresh ? ' fresh' : '') + '" data-cr="' + c.id + '"><div class="mp-pic"><div class="mp-im" style="width:' + bw + 'px;aspect-ratio:' + sp.w + '/' + sp.h + '">' +
-      '<img src="assets/c/' + c.id + '.webp" alt="" loading="lazy"><i style="left:' + q[0] * 100 + '%;top:' + q[1] * 100 + '%;width:' + Math.max(13, d).toFixed(1) + '%"></i></div></div>' +
-      '<div class="mp-t"><b style="color:' + R.color + '">' + c.name + '</b><em>Kill shot: ' + m[0] + '</em><p>' + m[1] + '</p><small>' + reqLine(c) + '</small></div></div>';
+      '<img src="assets/c/' + c.id + '.webp" alt="" loading="lazy"><i style="left:' + q[0] * 100 + '%;top:' + q[1] * 100 + '%;width:' + Math.max(ux ? 8 : 13, d).toFixed(1) + '%"></i></div></div>' +
+      '<div class="mp-t"><b style="color:' + R.color + '">' + c.name + '</b><em>' + (ux ? 'The only way: ' : 'Kill shot: ') + m[0] + '</em><p>' + m[1] + (ux ? ' <b class="xo">One of a kind: body shots do nothing, and the spot is small.</b>' : '') + '</p><small>' + reqLine(c) + '</small></div></div>';
   }
   function manMissing(c) {
     const st = siteOfCreature(c.id), R = D.RAR[c.rar];
     return '<div class="mp miss r-' + c.rar + '"><div class="mp-pic"><div class="mp-im" style="width:96px"><img src="assets/c/' + c.id + '.webp" alt="" loading="lazy"></div></div>' +
       '<div class="mp-t"><b>? ? ?</b><em>' + R.name + ' · page missing</em><p>Said to be among the papers at <u>' + st.name + '</u>.</p></div></div>';
   }
-  function siteModal(zid, k, justFound) {
+  function siteModal(zid, k, justFound, paidNow) {
     const z = zoneOf(zid), st = SITES[zid][k], done = siteDone(zid, k), cost = siteCost(k), pages = sitePages(zid, k);
     let body;
     if (done) {
       body = (justFound ? '<div class="note good"><b>' + pages.length + ' Field Manual page' + (pages.length > 1 ? 's' : '') + ' found</b> and ' + fmt(justFound) + ' gold among the papers. Their kill spots are now ringed in your scope.</div>' : '') +
         '<div class="mp-grid">' + pages.map(c => manPage(c, !!justFound)).join('') + '</div>' +
+        '<div class="w-lead">' + (justFound ? 'And nailed to the door, a poster:' : 'The poster on the door') + '</div>' + poster(wantedInfo(zid, k), paidNow) +
         (k < 3 ? '<p class="fine">A note in the margin points the way to <u>' + SITES[zid][k + 1][0] + '</u>. It is now marked on your map.</p>' : '<p class="fine">That is every page there is to find in ' + z.name + '.</p>');
     } else {
       const can = judge || S.rat >= cost;
@@ -207,6 +258,7 @@
     modal('<div class="site-head" style="background-image:url(assets/bg/' + zid + '_s.jpg)"><div><small>' + z.name + ' · site ' + (k + 1) + ' of 4</small><h2>' + st[0] + '</h2></div></div>' +
       '<div class="site-body"><p class="lore">' + st[4] + '</p>' + body +
       '<div class="m-btns"><button class="btn' + (done ? ' gold' : '') + '" data-close>' + (done ? 'Back to the map' : 'Leave it for now') + '</button></div></div>', 'card sitem');
+    paintPrints($('modal-box'));
   }
   function searchSite(zid, k) {
     if (siteDone(zid, k) || !siteVisible(zid, k)) return;
@@ -275,9 +327,9 @@
       if (S.zones.indexOf(z.id) < 0) return;
       SITES[z.id].forEach((q, k) => {
         if (!siteVisible(z.id, k)) return;
-        const dn = siteDone(z.id, k);
-        h += '<button class="site ' + (dn ? 'done' : 'new') + '" data-site="' + z.id + ':' + k + '" style="left:' + q[1] * 100 + '%;top:' + q[2] * 100 + '%">' +
-          '<span class="sm"><svg viewBox="0 0 24 24"><path d="' + SITE_ICON[q[3]] + '"/></svg></span><span class="sl">' + q[0] + '<small>' + (dn ? 'Searched' : siteCost(k) ? 'Search · 1 ration' : 'Search · free') + '</small></span></button>';
+        const dn = siteDone(z.id, k), wn = dn ? wantedInfo(z.id, k) : null;
+        h += '<button class="site ' + (dn ? 'done' + (wn.paid ? '' : wn.ready ? ' due' : ' want') : 'new') + '" data-site="' + z.id + ':' + k + '" style="left:' + q[1] * 100 + '%;top:' + q[2] * 100 + '%">' +
+          '<span class="sm"><svg viewBox="0 0 24 24"><path d="' + SITE_ICON[q[3]] + '"/></svg></span><span class="sl">' + q[0] + '<small>' + (dn ? (wn.paid ? 'Searched · poster paid' : wn.ready ? 'Reward waiting: hand in your ' + plainName(wn.c) + ' photo' : 'Wanted on film: ' + wn.c.name) : siteCost(k) ? 'Search · 1 ration' : 'Search · free') + '</small></span></button>';
       });
     });
     D.ZONES.forEach(z => {
@@ -308,7 +360,7 @@
     if (u) {
       if (S.uniq[u.id]) ul = '<div class="uq got"><b>★ One of a Kind</b>' + u.name + ' — taken. It hangs in your Hall of Legends.</div>';
       else if (u.req && !Game.has(u.req)) ul = '<div class="uq"><b>★ One of a Kind</b>Something unique dwells here, but it will not show itself until you carry <u>' + D.R[u.req].name + '</u>' + (D.R[u.req].zone === z.id ? ' — a relic hidden in this very land.' : ' (found in ' + D.ZONES.find(q => q.id === D.R[u.req].zone).name + ').') + '</div>';
-      else ul = '<div class="uq live"><b>★ One of a Kind</b>' + (S.best[u.id] ? u.name : 'A creature that exists only once') + ' roams here. Bounty: <span class="g">' + fmt(u.gold) + '+ gold</span>. Every hunt raises the odds of a sighting.</div>';
+      else ul = '<div class="uq live"><b>★ One of a Kind</b>' + (S.best[u.id] ? u.name : 'A creature that exists only once') + ' roams here. Bounty: <span class="g">' + fmt(u.gold) + ' gold</span>, a quarter more with a photograph first. It falls only to a hit on its small kill spot. Every hunt raises the odds of a sighting.</div>';
     }
     const rel = D.R[z.relic], hasRel = Game.has(z.relic);
     let sl = '';
@@ -317,6 +369,13 @@
       for (let k = 0; k < 4; k++) { if (siteDone(z.id, k)) dn++; else if (nx < 0) nx = k; }
       sl = '<div class="siteline"><span class="bk"></span><div><b>Field Manual · ' + pages + ' / ' + z.list.length + ' kill spots known</b>' +
         (nx >= 0 ? dn + ' of 4 sites searched. Next: <button class="lnk" data-site="' + z.id + ':' + nx + '">' + SITES[z.id][nx][0] + '</button> (' + (siteCost(nx) ? '1 ration' : 'free') + ')' : 'All four sites searched.') + '</div></div>';
+    }
+    let wl = '';
+    if (stt === 'open') {
+      const ws = [0, 1, 2, 3].filter(k => siteDone(z.id, k)).map(k => wantedInfo(z.id, k)), open = ws.filter(q => !q.paid);
+      if (ws.length) wl = '<div class="wantline"><span class="wp"></span><div><b>Wanted on film · ' + (ws.length - open.length) + ' of 4 posters paid</b>' +
+        (open.length ? open.map(q => '<button class="lnk' + (q.ready ? ' due' : '') + '" data-site="' + q.key + '">' + q.c.name + '</button> ' +
+          (q.ready ? '<em>reward waiting at ' + q.name + '</em>' : '<small>' + q.name + '</small>')).join('<br>') : ws.length < 4 ? 'Search the next site for another poster.' : 'Every poster in this land is paid.') + '</div></div>';
     }
     let act = '';
     if (stt === 'open') act = '<button class="btn gold big wide" id="b-hunt">Begin Hunt</button>' +
@@ -328,7 +387,7 @@
       '<div class="zp-h">Bestiary <span>' + found + ' / ' + z.list.length + ' discovered</span></div>' +
       '<div class="chips">' + z.list.map(chip).join('') + '</div>' +
       '<div class="legend"><i class="r-g"></i>Game <i class="r-u"></i>Uncommon <i class="r-r"></i>Rare <i class="r-l"></i>Legendary <i class="r-x"></i>One of a kind</div>' +
-      sl + ul +
+      sl + wl + ul +
       '<div class="relicline' + (hasRel ? ' got' : '') + '"><img src="assets/i/' + z.relic + '.webp" alt=""><div><b>' + (hasRel ? rel.name : 'Hidden relic') + '</b>' + (hasRel ? rel.desc : 'A relic lies somewhere in this land. Watch the ground for a glint while you hunt.') + '</div></div>' +
       '</div><div class="zp-act">' + act + '</div>';
   }
@@ -383,6 +442,13 @@
     let notes = '';
     if (after.i > before.i) { notes += '<div class="note rankup"><b>Promoted!</b> You are now a <u>' + after.name + '</u>.</div>'; setTimeout(() => Snd.play('unlock', { vol: 0.9 }), 500); }
     if (res.relic) notes += '<div class="note relic"><img src="assets/i/' + res.relic + '.webp" alt=""><div><b>Relic found — ' + D.R[res.relic].name + '</b>' + D.R[res.relic].desc + '</div></div>';
+    const wseen = {};
+    (res.pics || []).forEach(p => {
+      if (wseen[p.id]) return; wseen[p.id] = 1;
+      const wn = Game.wanted(p.id); if (!wn) return;
+      notes += wn.ready ? '<div class="note want"><div><b>Wanted poster filled.</b> Take your ' + plainName(D.C[p.id]) + ' photograph back to <u>' + wn.name + '</u> on the World Map: ' + fmt(wn.gold + (wn.ph.s >= 3 ? wn.bonus : 0)) + ' gold' + (wn.ren ? ' and ' + fmt(wn.ren) + ' renown are' : ' is') + ' waiting.</div></div>'
+        : '<div class="note"><div><b>Not quite.</b> The poster at ' + wn.name + ' wants a clearer ' + plainName(D.C[p.id]) + ' photograph: ★★ or better.</div></div>';
+    });
     if (res.uniqueSeen && u && !S.uniq[u.id]) notes += '<div class="note warn"><b>It got away.</b> The one-of-a-kind creature of ' + z.name + ' slipped back into legend… for now.' + (S.photos[u.id] ? ' Its photograph hangs in your Hall of Legends.' : '') + '</div>';
     if (game && !myth.length && !res.ren) notes += '<div class="note"><b>Only common game today.</b> Gold in your pocket, but no Mythic Renown — only creatures of legend count toward your rank.</div>';
     D.ZONES.forEach(q => { if (S.zones.indexOf(q.id) < 0 && S.renown >= q.need && S.renown - res.ren < q.need) notes += '<div class="note good"><b>New land!</b> Your renown now qualifies you for a <u>' + q.name + '</u> hunting license.</div>'; });
@@ -458,7 +524,7 @@
           z.list.map(q => Game.knows(q.id) ? manPage(q) : manMissing(q)).join('') + '</div>';
       });
     } else if (lodgeTab === 'album') {
-      h += '<div class="hall-title">The Photo Album — a record of everything you have found</div><p class="guide-intro">Press <b>V</b> on a hunt to raise your camera. Every species you photograph is recorded here, whether or not you ever bring one home, and a closer, clearer print replaces the one on file. One-of-a-kind creatures can only be photographed alive.</p>';
+      h += '<div class="hall-title">The Photo Album — a record of everything you have found</div><p class="guide-intro">Press <b>V</b> on a hunt to raise your camera. Every species you photograph is recorded here, whether or not you ever bring one home, and a closer, clearer print replaces the one on file. One-of-a-kind creatures can only be photographed alive. <b>Wanted posters paid: ' + wantedPaid() + ' / 36.</b></p>';
       D.ZONES.forEach(z => {
         const n = z.list.filter(q => S.photos[q.id]).length, ls = z.list.slice().sort((a, b) => 'gurlx'.indexOf(b.rar) - 'gurlx'.indexOf(a.rar));
         h += '<div class="hall-title sub">' + z.name + ' <em>— ' + n + ' of ' + z.list.length + ' photographed</em></div><div class="album">' + ls.map(q => frame(q)).join('') + '</div>';
@@ -478,7 +544,7 @@
   function creatureCard(id) {
     const c = D.C[id], b = S.best[id], R = D.RAR[c.rar], z = D.ZONES.find(q => q.id === c.zone);
     const pg = Game.knows(id), st = siteOfCreature(id);
-    const mk = pg ? '<div class="mk"><b>Kill shot</b>' + MAN[id][0].charAt(0).toUpperCase() + MAN[id][0].slice(1) + '.<span>' + MAN[id][1] + '</span></div>'
+    const mk = pg ? '<div class="mk"><b>Kill shot</b>' + MAN[id][0].charAt(0).toUpperCase() + MAN[id][0].slice(1) + '.<span>' + MAN[id][1] + (c.rar === 'x' ? ' One of a kind: no other hit does anything, and the spot is small.' : '') + '</span></div>'
       : '<div class="mk unk"><b>Kill spot unknown</b>Its Field Manual page is said to be at <u>' + st.name + '</u>, on the World Map.</div>';
     if (!b) {
       modal('<div class="cc unknown"><div class="cc-img wood"><img src="assets/c/' + id + '.webp" alt=""></div><div class="cc-txt"><small style="color:' + R.color + '">' + R.name + '</small><h2>' + (pg ? c.name : '? ? ?') + '</h2>' +
@@ -548,6 +614,7 @@
     else if (t.id === 'mute') { Snd.setMuted(!Snd.muted); t.classList.toggle('off', Snd.muted); store(PREF, { muted: Snd.muted }); }
     else if (t.dataset.go) go(t.dataset.go);
     else if (t.dataset.close != null) { Snd.ui(); closeModal(); }
+    else if (t.dataset.claim) { const a = t.dataset.claim.split(':'); claimWanted(a[0], +a[1]); }
     else if (t.dataset.search) { const a = t.dataset.search.split(':'); searchSite(a[0], +a[1]); }
     else if (t.dataset.site) { const a = t.dataset.site.split(':'); openSite(a[0], +a[1]); }
     else if (t.dataset.zone) { curZone = t.dataset.zone; Snd.ui(); const z = zoneOf(curZone); S.pos = [z.pin[0] - 0.042, z.pin[1] - 0.006]; Game.save(); renderMap(); }

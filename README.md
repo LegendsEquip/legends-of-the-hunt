@@ -8,7 +8,10 @@ A browser hunting game where the quarry is the stuff of legend: Bigfoot, the Jac
 - Walk the hunting grounds on foot: trees, rocks and ruins hide game and stop bullets, and your footsteps carry
 - Carry a camera: photograph creatures for gold and a framed print in the Lodge's Photo Album. A trophy
   photographed before the shot is worth 25% more, and a one-of-a-kind can only ever be photographed alive.
+- Wanted posters: every site you search asks for a photograph of one creature. Bring the print back for gold,
+  renown and a ration.
 - Every creature has one kill spot: hit it and the animal drops; anything else only wounds it
+- One-of-a-kind creatures are harder: a much smaller kill spot, and no other hit does anything
 - An explorable map: 36 sites to search for Field Manual pages that mark each kill spot in your scope
 - 6 weapons, field gear, and 9 hidden relics that unlock tougher quarry
 - A Trophy Lodge that mounts every species you bring home

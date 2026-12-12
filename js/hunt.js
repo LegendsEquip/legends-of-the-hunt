@@ -192,12 +192,13 @@
   /* the ground: one tile of each land's own earth, laid flat and drawn in perspective a few rows at a time */
   function gmip(tex, xs, ys) {
     const key = xs * 16 + ys; let m = gtex[key]; if (m) return m;
-    const w = Math.max(4, tex.naturalWidth >> xs), h = Math.max(4, tex.naturalHeight >> ys); let src = tex;
+    const w = Math.max(4, tex.naturalWidth >> xs), h = Math.max(4, tex.naturalHeight >> ys);
+    const src = document.createElement('canvas'); src.width = w; src.height = h;      // always a canvas: a pattern made straight from the picture file is re-read on every strip, which crawls
+    const x = src.getContext('2d');
     if (xs || ys) {
       const from = ys ? gmip(tex, xs, ys - 1) : gmip(tex, xs - 1, 0);
-      src = document.createElement('canvas'); src.width = w; src.height = h;
-      const x = src.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(from.src, 0, 0, from.w, from.h, 0, 0, w, h);
-    }
+      x.imageSmoothingQuality = 'high'; x.drawImage(from.src, 0, 0, from.w, from.h, 0, 0, w, h);
+    } else x.drawImage(tex, 0, 0, w, h);
     return (gtex[key] = { src, pat: (cx || patCx).createPattern(src, 'repeat'), fx: w / tex.naturalWidth, fy: h / tex.naturalHeight, w, h });
   }
   function drawGround(c, lens, view) {
@@ -354,7 +355,9 @@
     Hunt.preload(zid);
     const S = Game.S, w = D.W[S.weapon];
     const dur = 120 + (Game.has('g_satchel') ? 30 : 0);
+    const want = {}; (Game.wantedIn ? Game.wantedIn(zid) : []).forEach(q => { want[q.c.id] = { name: q.name, need: q.need, gold: q.gold, bonus: q.bonus, ren: q.ren, ready: q.ready }; });
     st = {
+      want, wantT: 0,
       t: 0, time: dur, dur, cr: [], wx: [], fx: [], fl: [], bag: [], gold: 0, ren: 0, shots: 0, hits: 0,
       w, ammo: w.mag, reloadT: 0, cycT: 0, autoR: 0, scoped: false, breath: 1, winded: false, holding: false,
       kickX: 0, kickY: 0, shake: 0, safeT: 0, zf: 0.85, flashT: 0, hurtT: 0, slow: 0, light: 0,
@@ -534,6 +537,7 @@
     return { s, baseY, w, h, left: c.x - w / 2, top };
   }
 
+  const UQ_SPOT = 0.55;
   /* where a point of the creature is on screen: which = 1 the kill spot, 0 the head */
   function spot(c, g, which) {
     const def = c.def, a = c.an, sp = SPR[c.id]; let u, v, r;
@@ -546,7 +550,9 @@
       u = q[0]; v = q[1]; r = q[2] * Math.max(sp.w, sp.h) * (g.w / sp.w);
     }
     if (def.mv === 'f') r *= 1.3;
-    r = Math.max(r, 7);
+    const xs = which && def.rar === 'x';            // a one-of-a-kind has a much smaller kill spot
+    if (xs) r *= UQ_SPOT;
+    r = Math.max(r, xs ? 4.5 : 7);
     const P = def.mv === 'f' ? g.top + g.h / 2 : g.top + g.h;
     return { x: c.x + ((c.vf > 0 ? 1 - u : u) - 0.5) * g.w * turnW(c), y: P + (g.top + v * g.h - P) * turnP(c, u), r, special: !!z };
   }
@@ -804,6 +810,13 @@
     }
     const noSilver = def.were && !(w.silver || Game.has('r_moonsilver'));
     c.flash = 0.12; st.hits++;
+    if (def.rar === 'x' && !(h.vital && !noSilver)) {   // a one-of-a-kind falls to its kill spot and to nothing else
+      Snd.play('ricochet', { vol: 0.55, rate: 0.8 }); puff(bx, by, '255,225,140', 6);
+      floatTxt(bx, by - 20, 'NO EFFECT', '#ff8a6a', 28);
+      tip(Game.knows(def.id) ? 'Body shots do nothing to a one-of-a-kind. It falls only to its kill spot, ' + window.MAN[def.id][0] + ': the small red ring in your scope.'
+        : 'Body shots do nothing to a one-of-a-kind. It falls only to its kill spot. Search the last site of this land on the World Map for its Field Manual page.', 8, 'xspot');
+      reactTo(c, true, bx, 0); return;
+    }
     Snd.play('hit', { vol: 0.9, rate: rnd(0.9, 1.1) });
     if (h.vital && !noSilver) {                          // the kill spot: one round, cleanly
       puff(bx, by, '255,225,140', 14);
@@ -830,7 +843,8 @@
     const def = c.def, R = D.RAR[def.rar], S = Game.S;
     c.state = 'dying'; c.dieT = 0; c.vy = 0; c.fi = frameOf(c); c.xf = 0;
     const prev = S.best[def.id], first = !prev, knew = Game.knows(def.id);
-    let gold = def.gold * (0.8 + (c.score - 50) / 50 * 0.5) * (clean ? 1.5 : 1);
+    let gold = def.rar === 'x' ? def.gold                                     // a one-of-a-kind pays its posted bounty: every kill is a kill shot, so no multipliers but the photograph
+      : def.gold * (0.8 + (c.score - 50) / 50 * 0.5) * (clean ? 1.5 : 1);
     if (first && def.rar !== 'g' && def.rar !== 'x') gold *= 2;
     if (c.photo) gold *= 1.25;                      // documented on film before the shot
     gold = Math.max(5, Math.round(gold / 5) * 5);
@@ -956,6 +970,11 @@
     if (st.shutT > 0) st.shutT -= rdt;
     if (st.pol) { st.pol.t += rdt; if (st.pol.t > 3.6) st.pol = null; }
     if (st.cam) { st.camAT -= rdt; if (st.camAT <= 0) { st.camAT = 0.12; st.camA = assess(camView()); } }
+    if (!st.wantT && st.t > 7 && st.tipT <= 0 && !st.over) {
+      st.wantT = 1;
+      const names = Object.keys(st.want).filter(id => !st.want[id].ready).map(id => D.C[id].name);
+      if (names.length) tip('Wanted on film in this land: ' + names.join(', ') + '. Press V for your camera.', 7);
+    }
     if (!Game.S.tutC && st.t > 16 && st.tipT <= 0 && !st.over && !st.cam) {
       Game.S.tutC = 1; Game.save();
       tip('Press V to raise your camera. A photograph pays gold and goes in your Lodge album, and a trophy photographed before the shot is worth 25% more.', 9);
@@ -978,7 +997,7 @@
       Snd.play('alert_rare', { vol: 1 }); if (u.snd) Snd.play(u.snd, { vol: 0.9, delay: 0.6 });
       banner('x', 'A ONE-OF-A-KIND CREATURE', (Game.S.best[u.id] ? u.name : 'Something that exists only once') + ' has been sighted!', 5);
       st.time += 12;
-      tip('Photograph it before you shoot: press V. A one-of-a-kind can only ever be photographed alive.', 8);
+      tip('Photograph it first: press V. Then make the shot count. A one-of-a-kind falls only to its kill spot, and that spot is small.', 9);
     }
     if (st.glintT >= 0 && st.dur - st.time >= st.glintT && !st.over) {
       st.glintT = -1;
@@ -1018,7 +1037,7 @@
           const warn = st.w.tier < def.tier ? '<span class="warn">Needs Tier ' + def.tier + ' weapon</span>' : (def.spirit && !(st.w.arcane || Game.has('r_monocle'))) ? '<span class="warn">Spirit — immune</span>'
             : (def.were && !(st.w.silver || Game.has('r_moonsilver'))) ? '<span class="warn">Needs silver</span>' : '';
           tag.innerHTML = '<b style="color:' + R.color + '">' + (known ? def.name : '??? — unknown species') + '</b><span class="rr">' + R.name + (def.rar === 'g' ? ' · no renown' : '') + '</span>' + warn +
-            (known ? '<span class="vt' + (on ? ' on' : '') + '">' + (on ? '● On the kill spot' : 'Kill shot: ' + window.MAN[def.id][0]) + '</span>' : '<span class="vt unk">Kill spot unknown — no Field Manual page</span>') +
+            (known ? '<span class="vt' + (on ? ' on' : '') + '">' + (on ? '● On the kill spot' : (def.rar === 'x' ? 'Falls only to: ' : 'Kill shot: ') + window.MAN[def.id][0]) + '</span>' : '<span class="vt unk">' + (def.rar === 'x' ? 'Kill spot unknown — and nothing else will drop it' : 'Kill spot unknown — no Field Manual page') + '</span>') +
             (found.hp < def.hp ? '<div class="hpb"><i style="width:' + clamp(found.hp / def.hp, 0, 1) * 100 + '%"></i></div>' : '');
         }
         tag.classList.add('show');
@@ -1474,6 +1493,12 @@
       banner('l', 'A LEGEND ON FILM', def.name + '  ·  added to your photo album', 3.4);
     }
     tip('On film. Take this one now and the trophy counts as documented: +25% gold.', 5, 'doc');
+    const wn = st.want && st.want[def.id];
+    if (wn && !wn.ready && Game.S.photos[def.id].s >= wn.need) {
+      wn.ready = true; Snd.play('page', { vol: 0.8, delay: 0.3 });
+      floatTxt(c.x, g.top - 72, 'WANTED POSTER FILLED', '#ffd24a', 26);
+      tip('Wanted poster filled. Take this photograph back to ' + wn.name + ' on the World Map for ' + (wn.gold + (Game.S.photos[def.id].s >= 3 ? wn.bonus : 0)).toLocaleString() + ' gold.', 7);
+    } else if (wn && !wn.ready) tip('The poster at ' + wn.name + ' wants a clearer print: ' + starTxt(wn.need) + ' or better. Get closer and fill the frame.', 6);
   }
   function drawCamera(c) {
     const b = camBox(), v = camView();
@@ -1506,8 +1531,10 @@
     else if (!A.ok) msg = A.why;
     else {
       const d = A.c.def, on = Game.S.photos[d.id];
-      msg = (Game.knows(d.id) || on ? d.name : 'Unknown species') + '  ·  ' + starTxt(A.q >= 85 ? 3 : A.q >= 62 ? 2 : 1) + '  ·  ' + (!on ? 'new for the album' : A.q > on.q ? 'better than the one on file' : 'already on file');
-      mc = col;
+      const sN = A.q >= 85 ? 3 : A.q >= 62 ? 2 : 1, wn = st.want && st.want[d.id], open = wn && !(on && on.s >= wn.need);
+      msg = (Game.knows(d.id) || on || wn ? d.name : 'Unknown species') + '  ·  ' + starTxt(sN) + '  ·  ' +
+        (open ? (sN >= wn.need ? 'WANTED: this print will do' : 'WANTED: needs ' + starTxt(wn.need) + ', get closer') : !on ? 'new for the album' : A.q > on.q ? 'better than the one on file' : 'already on file');
+      mc = open ? '#ffd24a' : col;
     }
     c.shadowBlur = 0; const sg = c.createLinearGradient(0, b.h - 62 * pr, 0, b.h);          // the information strip along the bottom of the finder
     sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(0.45, 'rgba(0,0,0,0.62)'); sg.addColorStop(1, 'rgba(0,0,0,0.8)'); c.fillStyle = sg; c.fillRect(0, b.h - 62 * pr, b.w, 62 * pr);
